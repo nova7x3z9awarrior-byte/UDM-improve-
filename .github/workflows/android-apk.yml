@@ -33,9 +33,17 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          packages: 'platform-tools platforms;android-36-ext1 build-tools;36.0.0'
 
-      - name: Prepare project debug signing key
+      - name: Restore persistent debug signing key
+        id: debug-key
+        uses: actions/cache@v5
+        with:
+          path: debug.keystore
+          key: udm-debug-keystore-v1
+
+      - name: Generate debug signing key if missing
+        if: steps.debug-key.outputs.cache-hit != 'true'
         run: |
           keytool -genkeypair -v \
             -keystore debug.keystore \
@@ -50,8 +58,11 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
+      - name: Validate Gradle wrapper
+        run: ./gradlew --version
+
       - name: Compile APK
-        run: ./gradlew --no-daemon clean assembleDebug
+        run: ./gradlew --no-daemon --stacktrace clean :app:assembleDebug
 
       - name: Verify APK signature, package and size
         run: |
