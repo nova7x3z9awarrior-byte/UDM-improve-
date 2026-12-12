@@ -1,0 +1,1033 @@
+DOWNLOADER UDM — COMPREHENSIVE BROWSER, DOWNLOAD ENGINE, PERFORMANCE AND UI RESPONSIVENESS UPGRADE
+
+1. PROJECT OBJECTIVE
+
+Upgrade the existing Downloader UDM Android application into a highly responsive, stable, lightweight and feature-rich download manager and browser.
+
+The primary objectives are:
+
+1. Improve download reliability, especially pause/resume and interrupted downloads.
+2. Improve download speed, stability, connection handling and recovery.
+3. Eliminate accidental removal of active downloads through swipe gestures.
+4. Improve overall UI responsiveness and eliminate scrolling, animation and interaction lag.
+5. Improve browser tab drawer gestures and navigation.
+6. Upgrade browser ad blocking, tracking protection and cosmetic filtering.
+7. Improve video stream detection and downloading without duplicating existing engines.
+8. Preserve existing functionality and the current UDM architecture wherever practical.
+
+Important: Work independently using the existing UDM source code and the technical requirements in this document. Do not depend on another application, repository, or external reference implementation. Do not replace the existing project architecture unnecessarily.
+
+---
+
+2. MANDATORY FIRST STEP — COMPLETE SOURCE CODE AUDIT
+
+Before making changes, inspect the complete existing project.
+
+Identify:
+
+- Current programming language and Android architecture.
+- Gradle, Android Gradle Plugin, Kotlin and SDK configuration.
+- Download engine implementation.
+- Download task lifecycle and state management.
+- HTTP networking implementation.
+- Range request and partial-download support.
+- Download database and persistence mechanism.
+- Browser implementation and WebView configuration.
+- AdBlockEngine and existing filter-list system.
+- MediaSniffer and VideoExtractorEngine.
+- Browser tab management and gestures.
+- Compose UI structure and state handling.
+- Settings screens and menus.
+- Background services, workers and notifications.
+- Database migrations and compatibility.
+- Existing performance bottlenecks and memory usage.
+
+Create a technical inventory of existing functionality before implementing anything.
+
+Do not create a second download engine, browser engine, ad-blocking engine, media detection engine or duplicate database layer.
+
+Extend and improve existing components wherever possible.
+
+Before changing a component, understand its dependencies and all screens that use it.
+
+Do not remove existing features simply because they are difficult to maintain.
+
+---
+
+3. DOWNLOAD ENGINE — RELIABLE PAUSE, RESUME AND RECOVERY
+
+This is one of the highest-priority improvements.
+
+Currently, some downloads do not resume correctly. When the user presses Resume, certain files restart from the beginning instead of continuing from their previously downloaded position.
+
+Investigate and fix the actual underlying problem.
+
+3.1 Correct resume implementation
+
+Implement reliable HTTP Range-based download resumption.
+
+For each download, maintain:
+
+- Original download URL.
+- Current redirected URL when relevant.
+- Total expected file size, if known.
+- Downloaded byte count.
+- Current destination and temporary file path.
+- ETag, if available.
+- Last-Modified, if available.
+- Whether the server supports byte ranges.
+- Current download state.
+- Number of retry attempts.
+- Last successful download position.
+
+When resuming:
+
+1. Inspect the existing partial file.
+2. Determine its actual byte length.
+3. Validate the saved download metadata.
+4. Send an appropriate Range request starting from the actual downloaded byte position.
+5. Use If-Range with a saved validator when appropriate.
+6. Validate the server response before appending data.
+7. Append only when the response is a valid partial-content response with the correct Content-Range.
+8. Verify that the returned range begins at the requested byte position.
+9. Update progress using actual bytes written.
+10. Persist the updated state safely.
+
+Never append a full server response to an existing partial file.
+
+Handle HTTP response scenarios correctly
+
+- 206 Partial Content: Validate Content-Range and append the returned bytes.
+- 200 OK after a Range request: The server ignored the Range header. Safely restart from the beginning instead of corrupting the file by appending.
+- 416 Range Not Satisfiable: Check whether the existing file is already complete. Otherwise validate the range and recover safely.
+- ETag changed: Do not combine bytes from different versions of the file.
+- Last-Modified changed: Apply appropriate validation and recovery.
+- Unknown total size: Support resumable transfers when the server provides sufficient information.
+- Server does not support Range: Explain the limitation and restart safely when necessary.
+
+Never claim that every server supports resume. Implement correct behavior based on server capabilities.
+
+3.2 Download recovery after interruptions
+
+Downloads must recover correctly after:
+
+- Application closure.
+- Application process termination.
+- Device restart.
+- Temporary network disconnection.
+- Wi-Fi to mobile data switching.
+- Server timeout.
+- Connection reset.
+- HTTP 5xx errors.
+- Temporary DNS failures.
+- User pausing a download.
+- Background execution interruptions.
+
+Persist download state so that the application can reconstruct the correct download task after reopening.
+
+Do not mark a download as completed until the final file has been verified and safely committed.
+
+Use temporary files and atomic finalization where appropriate.
+
+Prevent duplicate download jobs when the user repeatedly presses Resume or Start.
+
+3.3 Download state management
+
+Create a consistent state lifecycle:
+
+- Queued
+- Connecting
+- Downloading
+- Pausing
+- Paused
+- Retrying
+- Failed
+- Completed
+- Cancelled
+
+Ensure database state, UI state, notification state and actual worker state remain synchronized.
+
+Do not display a download as active if its worker has stopped.
+
+Do not display a download as paused if it is still writing data.
+
+Prevent race conditions between Pause, Resume, Cancel and Retry operations.
+
+3.4 Safe concurrent downloading
+
+Inspect the existing concurrency implementation.
+
+Improve:
+
+- Connection management.
+- Download queue handling.
+- Maximum concurrent download limits.
+- Per-download connection limits.
+- Worker scheduling.
+- Memory usage.
+- Disk writes.
+- Network buffering.
+
+Do not increase concurrency blindly. Excessive connections can reduce performance on lower-end devices.
+
+Provide configurable limits where appropriate.
+
+3.5 Download integrity
+
+Implement or improve:
+
+- Accurate Content-Length handling.
+- Content-Range validation.
+- File-length verification.
+- Safe output streams.
+- Proper stream closure.
+- Temporary-file cleanup.
+- Duplicate task prevention.
+- Error classification.
+- Retry backoff.
+- Disk-space checks.
+
+Support servers that do not provide a known Content-Length.
+
+Never silently produce corrupted or incomplete files.
+
+---
+
+4. DOWNLOAD SPEED AND PERFORMANCE IMPROVEMENTS
+
+Investigate why downloading is slower or less responsive than expected.
+
+Optimize the existing download engine rather than replacing it.
+
+Inspect:
+
+- Buffer sizes.
+- Input/output stream handling.
+- Network connection reuse.
+- Connection timeouts.
+- Read timeouts.
+- Redirect handling.
+- TLS connection setup.
+- HTTP client configuration.
+- Thread scheduling.
+- Database writes during progress updates.
+- UI progress update frequency.
+- Disk write frequency.
+- Excessive object allocation.
+- Memory pressure.
+
+Requirements
+
+1. Use efficient buffered streaming.
+2. Avoid loading entire files into memory.
+3. Avoid excessive database writes for every tiny progress increment.
+4. Update UI progress at a reasonable interval.
+5. Keep network operations off the main thread.
+6. Reuse connections where supported.
+7. Avoid unnecessary reconnections.
+8. Handle redirects and cookies correctly.
+9. Use appropriate retry and timeout policies.
+10. Preserve accurate progress reporting.
+
+If segmented downloading is already implemented, audit and improve it. If it is not present, evaluate whether optional segmented downloading is suitable for servers that support byte ranges.
+
+Do not introduce segmentation where it can damage compatibility or reliability.
+
+The application should prioritize reliable downloading over artificial speed claims.
+
+---
+
+5. REMOVE ACCIDENTAL SWIPE-TO-REMOVE FROM ACTIVE DOWNLOADS
+
+There is an unwanted interaction in the active downloads section.
+
+Currently, when downloads are running, swiping a download item toward the right side can remove it.
+
+This behavior must be eliminated.
+
+Required behavior
+
+- Active downloading items must not be removed by horizontal swipe.
+- Paused items must not be removed by horizontal swipe.
+- Queued items must not be removed by horizontal swipe.
+- A horizontal swipe must never accidentally cancel or delete a download.
+- Do not bind swipe-to-dismiss to active download cards.
+- Do not use accidental drag gestures as destructive actions.
+
+If swipe gestures are used for another non-destructive purpose, ensure they cannot trigger removal.
+
+Explicit removal workflow
+
+Use the existing three-dot menu or an intentional removal confirmation flow for destructive actions.
+
+Before removing an active download, clearly distinguish between:
+
+- Removing the task from the list.
+- Cancelling the running transfer.
+- Deleting the partially downloaded file.
+
+Never delete partial files silently.
+
+Preserve all existing download management options and their correct behavior.
+
+---
+
+6. BROWSER AD BLOCKING AND FILTER SUBSCRIPTION UPGRADE
+
+Improve the existing AdBlockEngine.
+
+Do not create another ad-blocking engine.
+
+Implement a more complete browser protection system using the existing Kotlin architecture.
+
+6.1 Categorized filter-list directory
+
+Provide an organized filter-list interface with categories:
+
+- Built-in
+- Ads
+- Privacy
+- Malware
+- Annoyances
+- Multipurpose
+- Regional and language-specific lists
+
+Preserve the existing nine UDM filter lists.
+
+Add support for a larger verified collection of compatible filter subscriptions, including appropriate EasyList, EasyPrivacy, uBlock Origin-compatible and other reputable community-maintained lists.
+
+Include a comprehensive regional directory covering at least 37 countries or regional/language selections.
+
+Use verified subscription URLs only.
+
+Do not invent subscription URLs.
+
+Avoid enabling multiple highly overlapping lists by default.
+
+Clearly display:
+
+- List name.
+- Category.
+- Description.
+- Enabled/disabled status.
+- Last update.
+- Update availability.
+- Downloaded rules count.
+- Update errors.
+
+6.2 Filter syntax compatibility
+
+Improve support for:
+
+- Adblock Plus-style network filters.
+- uBlock-compatible network filters where supported.
+- Domain restrictions.
+- Resource-type restrictions.
+- Exception rules.
+- Third-party restrictions.
+- Important rules where supported.
+- Redirect and blocking rules where supported.
+- Cosmetic filtering rules.
+- Site-specific exceptions.
+
+Unsupported rules must be handled safely and reported rather than silently interpreted incorrectly.
+
+6.3 Subscription lifecycle
+
+Implement:
+
+- Add custom filter-list URL.
+- Remove custom filter list.
+- Enable or disable subscriptions.
+- Manual update.
+- Scheduled update.
+- Last-updated timestamp.
+- Update failure status.
+- Download and parsing validation.
+- Atomic replacement of filter snapshots.
+- Rollback to the previous valid snapshot.
+
+Use WorkManager where suitable.
+
+Avoid unnecessary background network activity.
+
+Do not interrupt browsing when filter lists are being updated.
+
+6.4 Regional automatic selection
+
+Provide regional filter suggestions based on the selected app/browser language or user-selected region.
+
+Do not silently use precise location.
+
+Allow the user to manually change regional selections.
+
+Keep user preferences persistent.
+
+---
+
+7. EMPTY AD SPACE REMOVAL AND COSMETIC FILTERING
+
+Blocking an advertisement is not sufficient if its empty container remains visible.
+
+Improve cosmetic filtering so that confirmed empty advertisement areas collapse properly.
+
+Handle:
+
+- Empty advertising wrappers.
+- Blocked advertisement iframes.
+- Empty banners.
+- Reserved ad slots.
+- Known advertising placeholders.
+- Cookie notification overlays.
+- Annoying pop-up overlays.
+- Unwanted app-opening banners.
+- Known tracking and advertising elements.
+
+Implementation requirements
+
+Use safe CSS injection, supported cosmetic rules, and carefully controlled DOM observation.
+
+Use MutationObserver only where needed.
+
+Avoid expensive continuous DOM scanning.
+
+When an advertisement is confirmed to be blocked, remove its unused space where safe by correcting:
+
+- Height.
+- Min-height.
+- Width.
+- Margins.
+- Padding.
+- Visibility.
+- Display behavior.
+
+Do not indiscriminately delete arbitrary empty div elements.
+
+Never hide legitimate content such as:
+
+- Login forms.
+- Payment interfaces.
+- Video players.
+- Captions.
+- Media controls.
+- Navigation elements.
+- User-generated content.
+
+Ensure cosmetic filtering does not break website layouts.
+
+---
+
+8. TRACKING PROTECTION AND BROWSER PRIVACY
+
+Add or improve the following capabilities.
+
+8.1 Tracking parameter removal
+
+Remove known tracking parameters from supported links and navigation URLs.
+
+Examples include common advertising and analytics tracking parameters.
+
+Requirements:
+
+- Maintain a configurable tracking-parameter list.
+- Preserve functional query parameters.
+- Avoid breaking authentication links.
+- Avoid breaking payment links.
+- Avoid breaking video playback URLs.
+- Avoid removing parameters required for downloads.
+- Allow safe site-specific exceptions.
+
+8.2 Global Privacy Control
+
+Send the Global Privacy Control signal where supported.
+
+Expose the setting in browser privacy settings.
+
+8.3 HTTPS upgrading
+
+Upgrade HTTP navigation to HTTPS when the destination supports HTTPS.
+
+Handle redirects and certificate errors safely.
+
+Do not bypass TLS validation.
+
+Avoid breaking websites that genuinely require HTTP.
+
+8.4 Per-site protection controls
+
+Preserve the existing per-site protection functionality.
+
+Allow the user to manage browser protection for an individual website.
+
+The interface should make it easy to enable or disable protection for the current site.
+
+Changes should apply correctly without requiring an unnecessary full application restart.
+
+---
+
+9. SITE-SPECIFIC USER SCRIPTS
+
+Add a lightweight user-script system using the existing browser infrastructure.
+
+Do not create a separate browser engine.
+
+Requirements:
+
+- Add custom scripts.
+- Enable or disable individual scripts.
+- Associate scripts with matching websites.
+- Support appropriate URL matching.
+- Prevent scripts from executing on unrelated domains.
+- Provide a clear management screen.
+- Allow scripts to be edited and deleted.
+- Validate script content before saving.
+- Avoid executing untrusted scripts automatically without user approval.
+
+Scripts must run at an appropriate WebView lifecycle stage.
+
+Prevent duplicate execution during page navigation.
+
+Keep the implementation lightweight and secure.
+
+---
+
+10. BROWSER TEXT SIZE CONTROL
+
+Add a browser text-size slider in browser settings.
+
+Requirements:
+
+- Allow text size adjustment.
+- Apply changes to the active page safely.
+- Persist the user's preference.
+- Avoid unnecessary page reloads.
+- Preserve website layout as much as possible.
+- Do not interfere with video players, image rendering, or browser controls.
+
+Provide a sensible default and a practical adjustment range.
+
+---
+
+11. POP-UP, REDIRECT AND OVERLAY PROTECTION
+
+Improve existing popup protection.
+
+Handle:
+
+- Unrequested pop-up windows.
+- Repeated redirects.
+- Advertising overlays.
+- Click-triggered unwanted tabs.
+- Known malicious redirect patterns.
+- Unwanted open-in-app banners.
+- Annoying cookie notices where safe to dismiss.
+
+Do not block legitimate user-requested navigation.
+
+Do not break downloads, login pages, payment flows or external links.
+
+Provide clear browser protection controls.
+
+---
+
+12. VIDEO STREAM DETECTION AND DOWNLOAD IMPROVEMENTS
+
+Preserve and improve existing MediaSniffer and VideoExtractorEngine.
+
+Do not create a duplicate media detection engine.
+
+Improve detection and downloading of:
+
+- HLS streams.
+- DASH streams.
+- Direct media files.
+- Supported on-demand HLS streams.
+- Available audio tracks.
+- Available video resolutions.
+- Supported media metadata.
+
+Server-specific detection sessions
+
+Each selected video server must have its own active detection session.
+
+When the user switches to another server:
+
+- Replace the active server's detected results.
+- Do not mix streams from the previous server.
+- Ignore stale callbacks from the previous server.
+- Keep multiple resolutions and audio tracks from the selected server.
+- Maintain isolation between browser tabs.
+
+Already-started downloads must continue independently even if the user switches servers or browser tabs.
+
+Improve stream detection stability and avoid duplicate stream entries.
+
+Preserve working functionality.
+
+---
+
+13. UI PERFORMANCE — ELIMINATE SCROLLING AND INTERACTION LAG
+
+This is a critical requirement.
+
+The UDM interface currently feels less responsive than expected.
+
+Scrolling through settings, opening menus, interacting with browser tabs and navigating between sections can feel laggy.
+
+The goal is smooth, immediate interaction comparable to a well-optimized modern Android application.
+
+Do not assume that the programming language is the problem.
+
+Kotlin and Jetpack Compose can deliver highly responsive interfaces when implemented correctly.
+
+Investigate the actual causes.
+
+13.1 Profile before optimizing
+
+Inspect:
+
+- Main-thread workload.
+- Compose recomposition frequency.
+- Unstable state objects.
+- Excessive state collection.
+- Expensive composables.
+- Large nested layouts.
+- Lazy list configuration.
+- Modifier chains.
+- Expensive animations.
+- Repeated database queries.
+- Excessive disk access.
+- Synchronous operations.
+- Image decoding.
+- WebView interactions.
+- Memory allocations.
+- Garbage collection.
+- Frame rendering delays.
+- Touch event handling.
+- Gesture conflicts.
+
+Use Android Studio profiling tools, Perfetto, Compose compiler reports or other suitable profiling methods when available.
+
+Identify actual bottlenecks rather than applying random optimizations.
+
+13.2 Smooth scrolling
+
+Settings screens must scroll smoothly.
+
+Browser menus and three-dot menus must scroll smoothly.
+
+Download lists must remain responsive while downloads are running.
+
+Requirements:
+
+1. Use LazyColumn or appropriate lazy layouts for long lists.
+2. Avoid rendering large lists with ordinary Column.
+3. Use stable item keys.
+4. Avoid unnecessary recompositions.
+5. Keep frequently changing download progress state isolated to the relevant item.
+6. Do not recompose the entire screen every time a download progresses.
+7. Avoid heavy work inside composable functions.
+8. Avoid repeated database queries during scrolling.
+9. Use efficient state collection.
+10. Keep expensive operations off the main thread.
+
+13.3 Download progress isolation
+
+Download progress updates must not cause unrelated screens to recompose.
+
+For example:
+
+- Updating one download's progress should not redraw every download card.
+- Download progress should not cause the settings screen to recompose.
+- Browser tab state should not trigger unnecessary download-list recompositions.
+- Background tasks should not block touch interactions.
+
+Use appropriate ViewModels, StateFlow/Flow and stable UI models.
+
+13.4 Three-dot menus
+
+The three-dot overflow menus currently feel especially laggy when scrolling.
+
+Optimize:
+
+- Menu opening latency.
+- Menu item rendering.
+- Scroll performance.
+- Nested menu interactions.
+- State updates.
+- Menu dismissal.
+- Touch response.
+
+Do not load expensive data when a menu opens if it can be loaded earlier.
+
+Avoid unnecessary animated transitions.
+
+The menu should open immediately and scroll naturally.
+
+Preserve every existing menu option and its functionality.
+
+13.5 Settings screen optimization
+
+The Settings screen must scroll smoothly from top to bottom.
+
+Audit all settings sections.
+
+Remove expensive operations from composition.
+
+Do not reload all settings whenever a single setting changes.
+
+Use efficient state updates and avoid unnecessary recomposition.
+
+Preserve all existing settings and their values.
+
+---
+
+14. BROWSER TAB DRAWER — NATURAL EDGE-SWIPE GESTURE
+
+The browser's tab section currently does not open correctly with a swipe gesture.
+
+Implement a proper edge-swipe drawer interaction.
+
+The expected behavior:
+
+Opening the drawer
+
+- The user starts a horizontal swipe from the right edge of the screen.
+- The drawer slides into view from the right.
+- The gesture should respond immediately.
+- The drawer should follow the user's finger naturally.
+- It should feel sensitive and responsive.
+- The animation should be smooth and predictable.
+
+Closing the drawer
+
+- The user swipes from right to left.
+- The drawer slides back out of view.
+- The user should also be able to close it with a natural reverse gesture.
+- The drawer should settle into the correct open or closed state based on gesture distance and velocity.
+
+Gesture behavior
+
+Implement:
+
+- Edge detection.
+- Horizontal drag tracking.
+- Gesture velocity detection.
+- Correct open/close thresholds.
+- Smooth drag offset.
+- Proper gesture cancellation.
+- Touch interruption handling.
+- Correct animation settling.
+
+The drawer should not require a button tap to open or close.
+
+Important
+
+Avoid conflicts with:
+
+- WebView horizontal scrolling.
+- Video player gestures.
+- Browser page gestures.
+- Other horizontal navigation.
+- Vertical scrolling.
+
+Use a dedicated gesture region and appropriate nested-scroll or pointer-input handling.
+
+Do not intercept every touch event across the whole screen.
+
+The behavior should feel like a native modern mobile application: fast, direct, smooth and predictable.
+
+Preserve existing tab-management functionality.
+
+---
+
+15. UI ANIMATION AND RESPONSIVENESS
+
+Use animations only where they improve usability.
+
+Avoid unnecessary transitions, heavy blur effects, complex shadows and expensive visual effects.
+
+Prioritize:
+
+- Fast response to touch.
+- Stable frame rendering.
+- Smooth scrolling.
+- Immediate menu opening.
+- Natural drawer movement.
+- No dropped frames.
+- No unnecessary layout shifts.
+
+Avoid excessive animation durations.
+
+Use lightweight animations and appropriate spring or tween behavior.
+
+Do not animate every element unnecessarily.
+
+Keep the existing UDM visual identity and avoid redesigning unrelated screens.
+
+---
+
+16. WHY THE UI MAY FEEL SLOW — INVESTIGATE THE REAL CAUSE
+
+Do not automatically blame Kotlin or Jetpack Compose.
+
+Investigate whether lag comes from:
+
+- Excessive recompositions.
+- Poor state architecture.
+- Blocking the main thread.
+- Expensive database operations.
+- Too many nested composables.
+- Inefficient scrolling containers.
+- Large lists rendered eagerly.
+- Unnecessary animations.
+- Heavy blur or shadow effects.
+- Too many observers.
+- Excessive download progress emissions.
+- WebView rendering workload.
+- Memory pressure.
+- Frequent garbage collection.
+- Poor gesture implementation.
+
+Compare actual frame performance and interaction latency before and after changes.
+
+Do not replace the existing language or architecture simply to chase performance.
+
+If a specific component genuinely requires a more efficient implementation, optimize that component while keeping the rest of the project intact.
+
+---
+
+17. MEMORY AND DEVICE PERFORMANCE
+
+The application must run smoothly on devices with approximately 6 GB RAM, including lower- and mid-range Android hardware.
+
+Optimize:
+
+- Memory allocations.
+- Image loading.
+- WebView lifecycle.
+- Download buffers.
+- Database operations.
+- Background workers.
+- UI state.
+- Cache handling.
+- Resource cleanup.
+
+Avoid:
+
+- Memory leaks.
+- Unnecessary background services.
+- Duplicate network requests.
+- Excessive object creation.
+- Large in-memory download buffers.
+- Repeated WebView creation.
+- Unbounded caches.
+
+Do not sacrifice download reliability or browser compatibility merely to reduce memory usage.
+
+Keep the APK lightweight and avoid unnecessary dependencies.
+
+---
+
+18. DATABASE AND BACKWARD COMPATIBILITY
+
+Inspect existing Room entities, DAOs, migrations and stored download metadata.
+
+If new download fields or browser settings are needed:
+
+- Add proper Room migrations.
+- Preserve existing user data.
+- Do not destructively recreate the database.
+- Handle old records safely.
+- Provide sensible defaults for newly added fields.
+- Test migration from the existing database version.
+
+Do not reset existing user downloads or browser preferences.
+
+---
+
+19. TESTING REQUIREMENTS
+
+Do not consider the work complete merely because the APK compiles.
+
+Create and execute tests for the actual functionality.
+
+Download tests
+
+Test:
+
+- Fresh download.
+- Pause and resume.
+- Resume after application closure.
+- Resume after process termination.
+- Resume after network interruption.
+- Resume with HTTP 206.
+- Server returning HTTP 200 to a Range request.
+- HTTP 416 handling.
+- ETag changes.
+- Last-Modified validation.
+- Unknown content length.
+- Failed download retry.
+- Duplicate Resume prevention.
+- Concurrent downloads.
+- Correct file integrity.
+- Safe cancellation and removal.
+
+Browser tests
+
+Test:
+
+- Filter subscription updates.
+- Filter-list parsing.
+- Network filtering.
+- Cosmetic filtering.
+- Empty ad-space removal.
+- Tracking parameter removal.
+- GPC behavior.
+- HTTPS upgrading.
+- Per-site protection.
+- Popup handling.
+- User-script matching.
+- Text-size adjustments.
+- HLS and DASH detection.
+
+UI tests
+
+Test:
+
+- Settings scrolling.
+- Three-dot menu scrolling.
+- Download list scrolling.
+- Browser tab drawer opening.
+- Browser tab drawer closing.
+- Edge swipe responsiveness.
+- Drawer gesture cancellation.
+- Swipe-to-remove prevention.
+- Download progress updates.
+- No unrelated screen recompositions.
+
+Use unit tests, integration tests and UI tests where appropriate.
+
+Do not silently ignore failing tests.
+
+---
+
+20. BUILD AND CI WORKFLOW
+
+Inspect and fix the complete GitHub Actions workflow.
+
+Check:
+
+- Gradle wrapper version.
+- Android Gradle Plugin compatibility.
+- Kotlin compatibility.
+- JDK compatibility.
+- Compile SDK.
+- Target SDK.
+- Min SDK.
+- Android SDK components.
+- Dependency compatibility.
+- Signing configuration.
+- Workflow permissions.
+- Artifact upload.
+- Test execution.
+
+Use compatible stable versions.
+
+Do not update versions blindly.
+
+Ensure the workflow fails when required compilation or tests fail.
+
+Do not use continue-on-error to hide real failures.
+
+Build the APK using GitHub Actions.
+
+If the build fails:
+
+1. Read the complete error.
+2. Identify the root cause.
+3. Fix the actual issue.
+4. Commit the fix.
+5. Run the workflow again.
+6. Repeat until the required build succeeds.
+
+Do not claim the APK was built unless the actual workflow confirms success and the APK artifact is available.
+
+---
+
+21. IMPLEMENTATION RULES
+
+These rules are mandatory.
+
+1. Inspect before modifying.
+2. Preserve the existing architecture where practical.
+3. Extend existing components instead of creating duplicates.
+4. Do not remove working functionality.
+5. Do not introduce unnecessary dependencies.
+6. Do not perform unrelated UI redesigns.
+7. Do not use placeholder implementations.
+8. Do not leave unfinished TODOs for core features.
+9. Do not hide test failures.
+10. Do not sacrifice download integrity for speed.
+11. Do not break existing database records.
+12. Do not block the main thread.
+13. Do not introduce destructive swipe behavior.
+14. Do not make browser gestures interfere with normal webpage interaction.
+15. Keep the application lightweight and compatible.
+
+Make changes in logical stages and test each stage before proceeding.
+
+---
+
+22. FINAL ACCEPTANCE CRITERIA
+
+The upgrade is complete only when the following are verified:
+
+- Downloads resume from the correct byte position whenever the server supports it.
+- Interrupted downloads recover safely.
+- Files are not corrupted by incorrect Range handling.
+- Download speed and stability are improved through measurable optimizations.
+- Active downloads cannot be accidentally removed through horizontal swipes.
+- Destructive actions require intentional user interaction.
+- Existing download features continue working.
+- Browser filter subscriptions are more complete and manageable.
+- Empty advertisement spaces are safely removed.
+- Tracking and privacy protection are improved.
+- Site-specific user scripts work correctly.
+- Browser text-size control works.
+- Popup and redirect protection is improved.
+- Video detection remains stable and isolated by server and tab.
+- Settings scrolling is smooth.
+- Three-dot menus open and scroll smoothly.
+- Download progress does not cause unrelated UI recompositions.
+- Browser tab drawer opens with a right-edge swipe.
+- Browser tab drawer closes with a leftward swipe.
+- Gestures feel immediate and natural.
+- No significant memory leaks or frame drops remain.
+- Existing user data and database records are preserved.
+- Automated tests pass.
+- GitHub Actions successfully builds the APK.
+- The final APK artifact is available.
+
+23. FINAL REPORT
+
+After implementation, provide a clear report containing:
+
+1. Existing architecture inspected.
+2. Root causes of download resume failures.
+3. Download engine improvements.
+4. Swipe-to-remove changes.
+5. Browser protection improvements.
+6. UI performance bottlenecks discovered.
+7. Specific scrolling and recomposition optimizations.
+8. Browser tab gesture implementation.
+9. Database changes and migrations.
+10. Tests executed and their results.
+11. Gradle, SDK, Kotlin and workflow changes.
+12. Final Git commit.
+13. GitHub Actions build result.
+14. APK artifact link and file size.
+
+Clearly distinguish completed features from partially completed or unverified features.
+
+Final instruction: Prioritize correctness, responsiveness, reliability and compatibility. The goal is not simply to add more features. The goal is to make the existing Downloader UDM application feel fast, smooth, stable and dependable in everyday use.

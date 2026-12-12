@@ -1,0 +1,997 @@
+DOWNLOADER-UDM
+
+EXISTING BROWSER PROTECTION — COMPLETE TECHNICAL UPGRADE
+
+PROJECT OBJECTIVE
+
+Upgrade the existing browser protection system in Downloader-UDM.
+
+This is an improvement of our PREVIOUSLY IMPLEMENTED functionality.
+
+We already have an ad blocker, domain blocker, filter lists, cosmetic filtering, popup protection, redirect protection, website-specific rules and blocking statistics.
+
+We want to significantly improve these existing systems so that they provide advanced, reliable, efficient and comprehensive browser protection.
+
+IMPORTANT:
+
+- Do not create a second browser.
+- Do not create a second ad-blocking engine.
+- Do not replace working functionality with simplified implementations.
+- Do not remove existing settings.
+- Do not remove existing filter lists.
+- Do not redesign the application unnecessarily.
+- Do not change unrelated download functionality.
+- Do not migrate the application to another framework.
+- Do not require access to any external reference project.
+- Implement the complete specification below independently using the existing UDM architecture.
+
+The desired result is a sophisticated native Android browser protection system.
+
+---
+
+1. ENVIRONMENT AND TECHNOLOGY CONSTRAINTS
+
+Use the existing project technology:
+
+- Kotlin
+- Android SDK
+- Jetpack Compose
+- Gradle
+- Android WebView
+- WebViewClient
+- WebChromeClient
+- Room Database
+- Kotlin Coroutines
+- DataStore
+- Existing Android-compatible networking libraries
+
+The project must remain compatible with the current AI Studio Android build environment.
+
+Do not introduce:
+
+- React Native.
+- Expo.
+- Rust/Cargo dependencies.
+- JNI requirements.
+- Unsupported native toolchains.
+
+You may introduce a maintained Android-compatible dependency if it provides a genuine technical advantage.
+
+Before adding any dependency, verify its license, Android compatibility, maintenance status, minimum SDK, memory requirements and Gradle compatibility.
+
+Prefer reusing existing dependencies and code where practical.
+
+---
+
+2. FIRST: AUDIT THE EXISTING IMPLEMENTATION
+
+Before modifying anything, inspect these existing components:
+
+- AdBlockEngine.kt
+- BrowserScreen.kt
+- BrowserDrawers.kt
+- BrowserSheets.kt
+- MediaSniffer.kt
+- VideoExtractorEngine.kt
+- SettingsDataStore.kt
+- SettingsSubScreens.kt
+- UdmEntities.kt
+- UdmDaos.kt
+- UdmViewModel.kt
+- UdmApplication.kt
+
+Locate the actual package paths if they differ.
+
+Inspect the complete implementation of:
+
+- Filter parsing.
+- Domain matching.
+- URL matching.
+- Filter-list downloading.
+- Filter-list activation.
+- Filter-list deactivation.
+- Cosmetic CSS injection.
+- JavaScript popup protection.
+- Native popup handling.
+- Redirect detection.
+- Website-specific exceptions.
+- Custom selectors.
+- Blocking statistics.
+- Media request detection.
+- Browser tab lifecycle.
+
+Identify existing defects before changing code.
+
+Preserve existing database records and user preferences.
+
+Create a concise internal implementation checklist, then begin fixing the existing modules.
+
+Do not stop after writing an audit report. Implement the changes.
+
+---
+
+3. EXISTING ENGINE UPGRADE
+
+Upgrade the existing AdBlockEngine.
+
+Do not create a parallel replacement engine.
+
+The upgraded engine must have logically separated components for:
+
+1. Filter-list storage.
+2. Filter-list parsing.
+3. Rule compilation.
+4. Network request matching.
+5. Domain classification.
+6. Exception resolution.
+7. Cosmetic filtering.
+8. Website-specific rules.
+9. Popup decisions.
+10. Redirect decisions.
+11. Statistics and telemetry.
+
+These may be implemented as internal classes or modules, but they must work through the existing AdBlockEngine integration.
+
+Use immutable or safely published compiled rule snapshots.
+
+Do not mutate shared rule collections while WebView requests are being evaluated.
+
+Use thread-safe access.
+
+The browser must never observe a partially updated rule set.
+
+---
+
+4. ADVANCED DOMAIN AND NETWORK BLOCKING
+
+Upgrade domain and URL matching to support a structured rule system.
+
+4.1 Domain matching
+
+Implement:
+
+- Exact hostname matching.
+- Parent-domain matching.
+- Subdomain matching.
+- Domain-anchor rules.
+- Wildcards.
+- URL-pattern matching.
+- Start anchors.
+- End anchors.
+- First-party restrictions.
+- Third-party restrictions.
+- Domain inclusion.
+- Domain exclusion.
+- Main-frame rules.
+- Subframe rules.
+
+Use a reliable Public Suffix List implementation to calculate registrable domains.
+
+Do not simply compare the final two hostname labels.
+
+Correctly handle:
+
+- .com
+- .co.uk
+- .com.au
+- Other country-code domains.
+- Internationalized domains.
+- IP addresses.
+- Localhost.
+- Invalid hostnames.
+
+4.2 Resource-type filtering
+
+Classify requests as accurately as Android WebView allows:
+
+- Document.
+- Subdocument.
+- Script.
+- Stylesheet.
+- Image.
+- Font.
+- Media.
+- XMLHttpRequest.
+- Fetch where detectable.
+- Other.
+
+Use actual available request metadata.
+
+Do not invent resource-type information that WebView does not expose.
+
+4.3 Rule syntax
+
+Support standard filtering constructs:
+
+- "||example.com^"
+- "@@||example.com^"
+- "||ads.example.com^$script"
+- "||tracker.example.com^$third-party"
+- "||example.com^$image,third-party"
+
+Implement:
+
+- Network blocking rules.
+- Exception rules.
+- Resource-type modifiers.
+- Domain modifiers.
+- Third-party modifiers.
+- Important rules.
+- Badfilter rules where supported.
+- Document-level rules.
+- Supported method restrictions.
+
+Use a clear rule-priority system.
+
+Exception rules must be evaluated correctly against blocking rules.
+
+Unsupported syntax must be reported accurately instead of silently being treated as a valid rule.
+
+Do not claim full compatibility with every advanced filtering dialect unless it has been implemented and tested.
+
+---
+
+5. FILTER-LIST MANAGEMENT — FIX EXISTING BUGS
+
+Preserve the nine existing built-in filter lists and their identifiers.
+
+Do not remove or silently replace their existing sources.
+
+Inspect the current URLs and list metadata.
+
+Fix the existing filter-list lifecycle.
+
+KNOWN EXISTING PROBLEM:
+
+The current filter-list toggle changes the database setting but does not reliably rebuild the active filtering engine.
+
+Old rules can also remain after disabling or updating lists.
+
+Fix this completely.
+
+5.1 Enable list
+
+When the user enables a list:
+
+1. Retrieve its cached content.
+2. Validate the content.
+3. Parse the rules.
+4. Compile supported rules.
+5. Associate every compiled rule with its source list ID.
+6. Replace the list's previous active rules.
+7. Publish a new active rules snapshot.
+8. Update the UI state.
+
+The new rules must take effect without requiring an application restart.
+
+5.2 Disable list
+
+When the user disables a list:
+
+1. Remove all its active network rules.
+2. Remove its cosmetic rules.
+3. Remove its exceptions and associated runtime state.
+4. Rebuild the active rule snapshot.
+5. Keep its downloaded cache unless the user requests deletion.
+6. Update the settings and statistics.
+
+A disabled list must no longer affect browsing.
+
+5.3 Update list
+
+When a list is updated:
+
+- Download into temporary storage.
+- Validate the response.
+- Detect empty or invalid responses.
+- Parse the downloaded content.
+- Compile the new rules.
+- Atomically replace the old version.
+- Preserve the old valid version if updating fails.
+
+Do not append updated rules to existing rules.
+
+Do not accumulate duplicate entries.
+
+Prevent simultaneous duplicate update operations.
+
+5.4 Filter-list settings UI
+
+Preserve the existing settings layout.
+
+Show:
+
+- List name.
+- Enabled/disabled state.
+- Download status.
+- Compilation status.
+- Rule count.
+- Last updated.
+- Update error where applicable.
+
+Provide:
+
+- Individual enable/disable.
+- Update individual list.
+- Update all lists.
+- Clear cached data where appropriate.
+
+Changes must take effect immediately.
+
+---
+
+6. ADVANCED COSMETIC FILTERING
+
+Upgrade the existing CSS selector implementation.
+
+Implement:
+
+- Generic element hiding.
+- Domain-specific element hiding.
+- Cosmetic exceptions.
+- Custom website selectors.
+- Selector validation.
+- Duplicate prevention.
+- Per-site selector storage.
+- Safe selector injection.
+
+Support syntax such as:
+
+"example.com##.advertisement"
+
+"example.com##.sponsored"
+
+"example.com#@#.important-content"
+
+Do not apply website-specific rules to unrelated domains.
+
+Implement document-start injection wherever supported by the installed Android WebView version.
+
+Use a compatible fallback for older devices.
+
+Do not rely exclusively on page-finished injection.
+
+6.1 Advanced DOM handling
+
+Implement efficient DOM observation.
+
+Avoid repeatedly scanning the entire page.
+
+Avoid excessive MutationObserver callbacks.
+
+Avoid creating multiple observers for the same document.
+
+Stop observers when a tab is destroyed or a document is replaced.
+
+Avoid removing legitimate page functionality.
+
+Never hide important:
+
+- Video controls.
+- Login forms.
+- Payment buttons.
+- Download buttons.
+- Navigation.
+- Essential page content.
+
+Implement procedural cosmetic rules only when their behaviour can be validated.
+
+Unsupported rules must be reported.
+
+---
+
+7. ADVANCED ADVERTISEMENT BLOCKING
+
+Block known advertising and tracking infrastructure before the request reaches the page whenever the browser APIs allow it.
+
+Support:
+
+- Advertising domains.
+- Advertising URLs.
+- Third-party trackers.
+- Tracking pixels.
+- Known analytics endpoints.
+- Known malicious domains.
+- Known unwanted advertising scripts.
+- Advertising media requests.
+- Advertising redirects.
+- Supported unwanted popup resources.
+
+Use the active compiled filter lists.
+
+Use the existing blocking engine.
+
+Do not rely only on JavaScript or CSS.
+
+Network-level request filtering must be the primary mechanism where WebView provides sufficient interception information.
+
+Cosmetic filtering should be a separate complementary layer.
+
+7.1 Domain reputation and custom rules
+
+Support:
+
+- Built-in filter lists.
+- User-defined blocked domains.
+- User-defined allowed domains.
+- Per-site exceptions.
+- Temporary allow rules.
+- Custom URL patterns.
+
+An explicit user allow rule should be able to override ordinary filter-list blocking, subject to documented security exceptions.
+
+Do not silently override user settings.
+
+---
+
+8. POPUP AND POP-UNDER PROTECTION
+
+Upgrade the existing popup blocker.
+
+Do not replace it with a simple JavaScript function that blocks every window.
+
+The system must distinguish legitimate user-initiated windows from unsolicited advertising windows.
+
+Consider:
+
+- User gesture.
+- Originating domain.
+- Destination domain.
+- Request timing.
+- Repeated popup attempts.
+- Known advertising domains.
+- Known redirect chains.
+- Per-site user policy.
+
+8.1 Popup policies
+
+Implement three real policies.
+
+BLOCK
+
+Block unsolicited pop-ups, pop-unders and advertising windows.
+
+ASK
+
+Display an allow/block decision for ambiguous new-window requests.
+
+ALLOW
+
+Allow new windows subject to browser security restrictions.
+
+The ASK policy must genuinely ask the user.
+
+It must not behave identically to BLOCK.
+
+8.2 JavaScript popup protection
+
+Inspect the existing "window.open()" replacement.
+
+Implement controlled handling of unsolicited popup requests.
+
+Do not permanently replace every "window.open()" call with a function returning null.
+
+Preserve legitimate authentication and payment flows.
+
+Avoid breaking:
+
+- Google sign-in.
+- OAuth.
+- Payment gateways.
+- User-requested links.
+- Legitimate document windows.
+- Normal website functionality.
+
+Prevent repeated popup loops.
+
+8.3 Native popup protection
+
+Correctly implement and test:
+
+- WebChromeClient.onCreateWindow()
+- WebChromeClient.onCloseWindow()
+- WebViewTransport
+- WebViewClient.shouldOverrideUrlLoading()
+
+Ensure:
+
+- Allowed windows open in the existing tab system.
+- Blocked windows do not create hidden WebViews.
+- Temporary WebViews are destroyed.
+- Duplicate popup tabs are prevented.
+- Browser navigation remains functional.
+- Popup decisions respect the selected policy.
+
+---
+
+9. INDEPENDENT REDIRECT PROTECTION
+
+Popup protection and redirect protection must be independent.
+
+Fix the existing implementation where disabling popup blocking can accidentally disable redirect protection.
+
+Implement:
+
+- Known advertising redirect blocking.
+- Known malicious redirect blocking.
+- Repeated redirect-chain detection.
+- Unsolicited cross-domain redirects.
+- Advertising landing-page detection.
+- Suspicious redirect-loop protection.
+
+Do not block normal cross-domain navigation.
+
+Preserve:
+
+- Authentication redirects.
+- OAuth callbacks.
+- Payment redirects.
+- Search navigation.
+- User-clicked external links.
+- Legitimate website navigation.
+
+Maintain a bounded redirect history per tab.
+
+Detect repeated loops without retaining unbounded navigation history.
+
+---
+
+10. WEBSITE-SPECIFIC PROTECTION
+
+Upgrade the existing SiteRuleEntity and site-rule handling.
+
+Fix the existing empty refreshSiteRulesCache() implementation.
+
+Ensure site rules are loaded correctly after application startup.
+
+Persist and restore:
+
+- Per-site ad-block state.
+- Popup policy.
+- Redirect exceptions.
+- Trusted domains.
+- Custom cosmetic selectors.
+- User allow rules.
+- User block rules.
+
+Changes must persist across:
+
+- Browser navigation.
+- Tab switching.
+- Application restart.
+- Device restart.
+
+Avoid unnecessary database reads on every request.
+
+Use an efficient in-memory cache with reliable invalidation.
+
+---
+
+11. BROWSER REQUEST INTERCEPTION
+
+Upgrade the existing WebViewClient integration.
+
+Use the correct request interception path.
+
+Inspect:
+
+- shouldInterceptRequest()
+- shouldOverrideUrlLoading()
+- onPageStarted()
+- onPageFinished()
+- WebChromeClient window callbacks.
+
+The request matcher should return a structured decision:
+
+- ALLOW
+- BLOCK
+- EXCEPTION
+- ALLOW_BY_USER_RULE
+- BLOCK_BY_SECURITY_RULE
+
+Record the reason for each blocking decision.
+
+Do not perform network requests, database queries or expensive parsing synchronously inside shouldInterceptRequest().
+
+Compile rules before navigation.
+
+Use immutable runtime snapshots.
+
+Avoid blocking the UI thread.
+
+---
+
+12. MEDIA DETECTION INTEGRATION
+
+Preserve the existing MediaSniffer and VideoExtractorEngine.
+
+Do not create a duplicate media detection system.
+
+Integrate the upgraded filtering engine with existing media detection.
+
+Requirements:
+
+- Do not display known advertising media as downloadable content.
+- Do not classify tracking pixels as videos.
+- Do not classify advertising scripts as media.
+- Preserve genuine media streams.
+- Preserve legitimate video player requests.
+- Preserve audio and video segment requests.
+- Do not accidentally block HLS or DASH segments because they look like small media requests.
+- Respect website exceptions.
+- Respect user-initiated downloads.
+
+The blocker must not damage the existing video extraction functionality.
+
+When a request is allowed as a user-authorized media request, preserve the necessary headers and cookies through the existing download handoff.
+
+---
+
+13. PRIVACY AND SECURITY
+
+Review the existing WebView configuration.
+
+Avoid unnecessary exposure of:
+
+- JavaScript interfaces.
+- File access.
+- Content access.
+- Mixed content.
+- Cross-origin resources.
+- Local file URLs.
+
+Do not disable JavaScript globally because many websites require it.
+
+Protect against:
+
+- Malicious redirect chains.
+- Known phishing domains.
+- Unwanted popup loops.
+- Unsafe external navigation.
+- Abuse of browser JavaScript bridges.
+
+Incognito mode must preserve its existing privacy guarantees.
+
+Do not store private browsing history or private-site rules in normal browsing history without explicit user consent.
+
+Do not weaken legitimate website functionality unnecessarily.
+
+---
+
+14. BLOCKING STATISTICS
+
+Upgrade the existing statistics system.
+
+Track:
+
+- Total blocked requests.
+- Advertising requests.
+- Tracker requests.
+- Malicious domains.
+- Blocked pop-ups.
+- Blocked redirects.
+- Cosmetic elements hidden where measurable.
+- Per-site blocked requests.
+- Per-filter-list rule matches.
+
+Use efficient counters.
+
+Do not write every request synchronously to Room.
+
+Batch statistics updates.
+
+Avoid excessive recompositions.
+
+Provide a way to reset statistics.
+
+Do not count a single request multiple times.
+
+Make the statistics accurately reflect actual blocking decisions.
+
+---
+
+15. PERFORMANCE AND FPS OPTIMIZATION
+
+This is a major requirement.
+
+Our existing UDM has noticeable frame drops, particularly in Settings and other scrolling areas.
+
+Improve performance across the ENTIRE APPLICATION, with special attention to the browser and Settings section.
+
+The new filtering system must not make scrolling or browsing slower.
+
+Implement:
+
+- Precompiled matching rules.
+- Efficient domain lookup.
+- Appropriate hash-based indexes.
+- Minimal regular-expression usage.
+- Regex compilation only during rule compilation.
+- No repeated filter parsing during requests.
+- No synchronous database access on the UI thread.
+- No repeated full-list recomposition.
+- No unnecessary Compose state updates.
+- Stable list keys.
+- Lazy rendering for large lists.
+- Efficient statistics batching.
+- Controlled background compilation.
+- Bounded caches.
+- Proper WebView cleanup.
+- Proper coroutine cancellation.
+- No unnecessary JavaScript injection.
+- No unbounded DOM observers.
+
+Avoid expensive work in Composable functions.
+
+Use derived state and stable models where appropriate.
+
+Avoid notifying the entire application when one counter changes.
+
+Separate high-frequency statistics from low-frequency settings state.
+
+Do not update Compose UI for every network request.
+
+Settings scrolling must remain smooth even when many filter lists and settings are displayed.
+
+Do not add animations to every control.
+
+Prioritize consistent frame delivery over decorative animation.
+
+Do not claim FPS improvements without measuring them.
+
+Measure before and after using available Android profiling tools or automated performance tests.
+
+Report frame-time and recomposition improvements where measurable.
+
+---
+
+16. SETTINGS AND USER INTERFACE
+
+Preserve the existing Settings design and existing browser controls.
+
+Do not redesign the application.
+
+Do not create a duplicate AdBlock settings section.
+
+Upgrade the existing controls so that they genuinely affect the runtime engine.
+
+Verify these settings:
+
+- Enable ad blocking.
+- Enable cosmetic filtering.
+- Block popup ads.
+- Popup policy.
+- Redirect protection.
+- Filter-list toggles.
+- Website exceptions.
+- Custom CSS selectors.
+
+Every control must work.
+
+Changes should take effect immediately where possible.
+
+Persist settings reliably.
+
+Display accurate states.
+
+Do not show a setting as enabled when its functionality is inactive.
+
+---
+
+17. DATABASE SAFETY
+
+Preserve all existing user data.
+
+Do not use fallbackToDestructiveMigration().
+
+If the schema requires changes:
+
+- Increment the Room database version.
+- Write proper migrations.
+- Preserve existing filter-list records.
+- Preserve existing website rules.
+- Preserve custom selectors.
+- Preserve user settings.
+- Test migration from the existing database version.
+
+Avoid storing compiled rule objects in Room if they can be safely regenerated from cached source rules.
+
+Use database storage for persistent source data and in-memory storage for compiled runtime data.
+
+---
+
+18. TESTING REQUIREMENTS
+
+Do not consider the task complete merely because Gradle compiles.
+
+Write automated tests for the actual behavior.
+
+Domain filtering tests
+
+Test:
+
+- Exact domain.
+- Subdomain.
+- Parent domain.
+- Country-code domains.
+- First-party request.
+- Third-party request.
+- Exception rule.
+- Resource-type rule.
+- Domain inclusion.
+- Domain exclusion.
+
+Filter-list lifecycle tests
+
+Test:
+
+- Enable list.
+- Disable list.
+- Update list.
+- Failed update.
+- Invalid list.
+- Duplicate list.
+- Rule replacement.
+- Rule removal.
+- Runtime activation without restart.
+
+Cosmetic filtering tests
+
+Test:
+
+- Generic selector.
+- Website-specific selector.
+- Cosmetic exception.
+- Invalid selector.
+- Custom selector.
+- Unrelated website isolation.
+
+Popup tests
+
+Test:
+
+- Unsolicited popup.
+- User-clicked new window.
+- ASK policy.
+- BLOCK policy.
+- ALLOW policy.
+- Legitimate login window.
+- Repeated popup attempts.
+- Popup loop.
+
+Redirect tests
+
+Test:
+
+- Advertising redirect.
+- Malicious redirect.
+- Normal website redirect.
+- OAuth redirect.
+- Payment redirect.
+- Redirect loop.
+- Popup protection disabled while redirect protection remains enabled.
+
+Media tests
+
+Test:
+
+- Genuine video request.
+- Audio request.
+- HLS playlist.
+- HLS segment.
+- DASH manifest.
+- DASH segment.
+- Advertising media.
+- Tracking pixel.
+- Browser-to-downloader handoff.
+
+Persistence tests
+
+Test:
+
+- Application restart.
+- Website rule restoration.
+- Filter-list state restoration.
+- Custom selector restoration.
+- Database migration.
+
+---
+
+19. ACCEPTANCE CRITERIA
+
+Do not mark this task complete until all the following are true:
+
+1. Existing UDM browser remains functional.
+2. Existing AdBlockEngine is upgraded rather than duplicated.
+3. Existing nine filter lists remain available.
+4. Enabling a filter list activates its rules.
+5. Disabling a filter list removes its active rules.
+6. Updating a filter list replaces old rules without duplication.
+7. Supported network rules are correctly matched.
+8. Exception rules work.
+9. Resource-type filtering works within WebView API limitations.
+10. Website-specific cosmetic filtering works.
+11. Cosmetic exceptions work.
+12. Popup BLOCK policy works.
+13. Popup ASK policy genuinely asks.
+14. Popup ALLOW policy works.
+15. Legitimate login windows are not indiscriminately blocked.
+16. Redirect protection works independently.
+17. Saved website rules survive restart.
+18. Media detection continues to work.
+19. Genuine HLS and DASH media requests are not incorrectly blocked.
+20. Blocking statistics are accurate.
+21. Settings controls affect the real runtime engine.
+22. Existing user data is preserved.
+23. No destructive Room migration is introduced.
+24. No significant UI-thread blocking is introduced.
+25. Settings and browser scrolling performance are improved or at least not degraded.
+
+---
+
+20. IMPLEMENTATION ORDER
+
+Work in this order:
+
+PHASE 1 — Audit existing code and create an implementation map.
+
+PHASE 2 — Fix filter-list lifecycle and rule ownership.
+
+PHASE 3 — Upgrade network-rule parsing and matching.
+
+PHASE 4 — Upgrade domain classification and exception handling.
+
+PHASE 5 — Upgrade cosmetic filtering.
+
+PHASE 6 — Fix popup and pop-under handling.
+
+PHASE 7 — Implement independent redirect protection.
+
+PHASE 8 — Fix site-rule persistence and cache restoration.
+
+PHASE 9 — Integrate filtering with existing media detection.
+
+PHASE 10 — Improve statistics and runtime efficiency.
+
+PHASE 11 — Optimize Compose and browser performance, especially Settings scrolling.
+
+PHASE 12 — Add and run automated tests.
+
+PHASE 13 — Run the complete Android build and fix all compilation errors.
+
+Do not skip phases.
+
+Do not stop after producing a plan.
+
+Implement the actual changes.
+
+---
+
+21. FINAL REPORT
+
+When finished, provide:
+
+1. Files modified.
+2. Existing files upgraded.
+3. New dependencies, if any.
+4. New classes, if any.
+5. Filter syntax actually supported.
+6. Popup behavior implemented.
+7. Redirect behavior implemented.
+8. Existing settings preserved.
+9. Database migration details.
+10. Automated tests executed.
+11. Test results.
+12. Build result.
+13. Remaining limitations.
+14. Performance improvements measured.
+
+Be honest about unsupported filter syntax and Android WebView limitations.
+
+Do not claim full feature parity without evidence.
+
+FINAL PRIORITY:
+
+Upgrade the browser protection that we already built in Downloader-UDM.
+
+We want a powerful, efficient and reliable existing system—not a new simplified implementation.

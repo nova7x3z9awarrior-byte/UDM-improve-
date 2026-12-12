@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">UDM</string>
+    <string name="app_full_name">Universal Download Manager</string>
+    <string name="nav_transfers">Transfers</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_browser">Browser</string>
+    <string name="nav_settings">Settings</string>
+    <string name="qs_tile_label">UDM</string>
+    <string name="notification_channel_downloads">Active Downloads</string>
+    <string name="notification_channel_completed">Completed Downloads</string>
+</resources>

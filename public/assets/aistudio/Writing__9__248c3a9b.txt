@@ -1,0 +1,2649 @@
+MASTER DEVELOPMENT PROMPT — UDM (UNIVERSAL DOWNLOAD MANAGER)
+
+Complete Android Application — Maglev 1.5 Technical Foundation + UDM Interface and Browser Experience
+
+You are acting as a senior Android application architect, React Native engineer, Kotlin developer, Rust engineer, browser-engine developer, UI/UX designer, performance engineer, and QA engineer.
+
+Your task is to develop a complete, production-quality Android application named UDM — Universal Download Manager.
+
+This is not a small downloader, a simple browser, a UI prototype, or a basic application clone. It is a full-featured Android download manager and media downloader with an advanced built-in browser, torrent engine, video extraction system, ad-blocking engine, search system, background download service, and comprehensive settings.
+
+The application must retain the existing capabilities of the provided Maglev 1.5 source repository while adopting the exact visual design shown in the supplied screenshots and implementing the additional browser and download interactions specified below.
+
+---
+
+PART 1 — PRIMARY DEVELOPMENT OBJECTIVE
+
+1.1 Source repository
+
+Use the complete source code of:
+
+Repository:
+https://github.com/nova7x3z9awarrior-byte/Maglev
+
+Branch:
+dev
+
+Version:
+1.5
+
+The repository must be inspected in its entirety before implementation.
+
+Do not use the main branch as the development foundation when the specified source is the dev branch.
+
+The application must retain Maglev's existing technical architecture and functionality wherever possible.
+
+Do not replace working engines with newly invented or weaker implementations.
+
+Do not create a second competing torrent engine, download engine, browser engine, or video extraction engine when the corresponding Maglev implementation already exists.
+
+The goal is to reuse the existing implementation and adapt its user interface and behavior.
+
+1.2 New application identity
+
+Application name: UDM
+
+Full name: Universal Download Manager
+
+Replace the user-facing Maglev identity with UDM where appropriate:
+
+- Android launcher name.
+- Application header and wordmark.
+- Splash screen.
+- Application icon.
+- About screen branding.
+- Application metadata.
+- Relevant application-specific URLs and update configuration.
+- Package identity, using a new unique application ID.
+- Notification branding.
+- Share-target branding.
+- Internal identifiers only where a safe migration is required.
+
+Do not remove or falsify original third-party copyright notices, license information, attribution, or required GPL-3.0 notices.
+
+Maintain the licensing obligations of the original source and all dependencies.
+
+1.3 Three non-negotiable priorities
+
+1. Preserve the existing Maglev technology and functionality.
+2. Reproduce the supplied UI screenshots as closely as technically possible.
+3. Deliver excellent real-world performance without sacrificing functionality or reliability.
+
+Do not reduce features to make implementation easier.
+
+Do not replace actual functionality with placeholder buttons, sample results, mock downloads, or simulated progress.
+
+The final application must perform real operations.
+
+---
+
+PART 2 — EXACT UI DESIGN SYSTEM
+
+The four supplied screenshots are the primary visual reference:
+
+1. Transfers screen.
+2. Browser screen.
+3. Settings screen.
+4. Search screen.
+
+The entire application must follow this visual identity.
+
+Do not invent a different design system.
+
+2.1 Overall visual appearance
+
+Use the same visual language:
+
+- OLED black background.
+- Dark charcoal cards.
+- Thin subtle borders.
+- Bright lime-green primary accent.
+- Cyan icons and activity indicators where appropriate.
+- White primary text.
+- Grey secondary text.
+- Pixel-style icons.
+- Compact, modern, technical appearance.
+- Minimal visual clutter.
+- Consistent spacing.
+- Flat surfaces.
+
+Default OLED palette from the source design:
+
+Element| Color
+Main background| #05070A
+Card background| #0D1117
+Raised surface| #161B22
+Border| #1F2937
+Primary text| #F3F4F6
+Secondary text| #9CA3AF
+Primary lime accent| #CCFF00
+Download activity| #00E5FF
+Error| #FF4D79
+Warning| #FFB020
+Success| #3DDC84
+
+Use the repository's existing theme tokens rather than introducing arbitrary colors throughout the application.
+
+The source supports OLED, Dim and Light themes and multiple accent colors. Preserve those theme capabilities.
+
+The supplied screenshots show OLED mode with Lime accent. This should be the default appearance.
+
+2.2 Typography
+
+Preserve the typography system:
+
+- Inter for normal text.
+- Space Mono for technical information and telemetry.
+- Silkscreen for distinctive branding where appropriate.
+- Existing font-style preferences.
+- Correct text hierarchy.
+- Consistent line heights.
+- Stable numerical alignment.
+
+Do not use random fonts.
+
+Do not change font sizes unnecessarily.
+
+2.3 Cards and surfaces
+
+Use the same flat card appearance:
+
+- Thin 1 dp border.
+- Dark surface.
+- Consistent corner radius.
+- No unnecessary shadows.
+- No glassmorphism.
+- No milky transparent surfaces.
+- No oversized decorative containers.
+- No excessive gradients.
+- No glowing outlines.
+- No unnecessary animations.
+
+Use the same visual proportions as the screenshots.
+
+The layout must adapt to different screen sizes without losing the original appearance.
+
+2.4 Icons
+
+Use the original Pixelarticons-style icon family from the source.
+
+Do not replace the icon system with random emoji or a different icon library.
+
+Preserve:
+
+- Icon proportions.
+- Stroke and pixel appearance.
+- Active-state colors.
+- Inactive-state colors.
+- Icon alignment.
+- Touch areas.
+
+All icon-only controls must have accessibility labels.
+
+2.5 Button dimensions and interaction
+
+Match the screenshot's button dimensions and visual proportions.
+
+Use consistent touch targets, preferably at least 44 dp.
+
+Primary buttons must use the lime accent.
+
+Secondary buttons must use dark surfaces and subtle borders.
+
+Icon buttons should remain visually compact.
+
+Do not make buttons excessively large or small compared with the reference.
+
+Use the original source's motion tokens and press behavior.
+
+Animations must remain short and responsive.
+
+Respect Android's Reduce Motion setting.
+
+---
+
+PART 3 — MAIN APPLICATION NAVIGATION
+
+The bottom navigation must have exactly four primary tabs, in this order:
+
+1. Transfers
+2. Search
+3. Browser
+4. Settings
+
+Do not change this order.
+
+The bottom navigation should visually match the screenshots.
+
+Each tab must preserve its navigation state when switching between tabs wherever appropriate.
+
+Do not unnecessarily recreate or reset screens when switching tabs.
+
+Use the existing navigation architecture.
+
+Back-button behavior must be predictable:
+
+- Close an open drawer first.
+- Close an open sheet or dialog next.
+- Close an expanded panel next.
+- Navigate to the previous browser page or tab when appropriate.
+- Return to the previous application screen.
+- Never unexpectedly exit the entire application when another navigation action is available.
+
+The application must correctly handle Android system navigation.
+
+---
+
+PART 4 — TRANSFERS SCREEN
+
+The Transfers screen is the primary download-management screen.
+
+Reproduce the supplied Maglev Transfers screenshot.
+
+Retain its main visual hierarchy, header proportions, empty state, action buttons, and bottom navigation.
+
+4.1 Header
+
+The header should display UDM branding.
+
+Preserve the compact header style.
+
+Include the appropriate sorting/filtering and search actions using the existing source functionality.
+
+Do not add unnecessary header controls.
+
+4.2 Empty state
+
+When there are no downloads, display a visually similar empty state:
+
+- Central pixel-style download icon.
+- Heading: Nothing downloading.
+- Short descriptive text.
+- Primary Add a link button.
+- Open a .torrent file action.
+- Search and Browser discovery cards where appropriate.
+
+The empty state should disappear when downloads are added.
+
+4.3 Add a link
+
+The Add a link button must open a real link-addition workflow.
+
+Support:
+
+- HTTP.
+- HTTPS.
+- Direct downloadable files.
+- Video links supported by the extraction engine.
+- Audio links.
+- HLS playlists.
+- DASH manifests.
+- Magnet links where appropriate.
+- Torrent files through the torrent-specific flow.
+
+Probe a URL before adding a direct download when required.
+
+Read the actual response metadata:
+
+- File name.
+- File size.
+- MIME type.
+- Content-Disposition.
+- Range support.
+- ETag.
+- Last-Modified.
+- Resume capability.
+
+Perform a storage-admission check before starting large downloads.
+
+Never fabricate file sizes or progress.
+
+4.4 Torrent files
+
+The Open a .torrent file action must use Android's document picker.
+
+Support:
+
+- Local .torrent files.
+- Magnet links.
+- Torrent URLs.
+- content:// document URIs.
+- File selection before starting.
+- Duplicate detection.
+- Metadata resolution.
+- Torrent details.
+- Download destination selection.
+
+4.5 Download cards
+
+Every active transfer must have a proper download card.
+
+Display:
+
+- File name.
+- Actual progress.
+- Download speed.
+- File size.
+- Download percentage.
+- ETA when known.
+- Current status.
+- Relevant action controls.
+
+Use actual engine telemetry.
+
+Keep the card layout compact.
+
+Do not add excessive statistics.
+
+The transfer card should retain the source design's one progress bar and one status line.
+
+4.6 Transfer states
+
+Preserve the actual transfer states:
+
+For direct downloads:
+
+- Resolving.
+- Queued.
+- Downloading.
+- Paused.
+- Verifying.
+- Finished.
+- Needs link.
+- Error.
+
+For torrents:
+
+- Initializing.
+- Queued.
+- Downloading.
+- Seeding.
+- Paused.
+- Checking.
+- Error.
+- Completed.
+- Moving.
+
+Represent each state correctly.
+
+4.7 Download controls
+
+Provide real functionality for:
+
+- Pause.
+- Resume.
+- Restart.
+- Retry.
+- Recheck.
+- Remove.
+- Delete downloaded file.
+- Open.
+- Share.
+- Open containing folder.
+- Change destination where supported.
+- Change link.
+- Refresh source link where supported.
+- View properties.
+- Export download information.
+
+The pause/resume control must update immediately in the UI using optimistic state handling, then reconcile with the engine response.
+
+Do not let rapid taps disappear.
+
+The final operation must match the user's last action.
+
+4.8 Download context menu
+
+For completed downloads, preserve this exact UDM menu order:
+
+1. Open
+2. Share
+3. Open folder
+4. Redownload
+5. Redownload with additional options
+6. Remove
+7. Copy download link
+8. Copy/Move/Rename file(s)
+9. Properties
+
+Every option must work.
+
+For active, paused, queued, failed and incomplete downloads, include the relevant operations:
+
+- Pause.
+- Resume.
+- Force start where supported.
+- Restart.
+- Retry.
+- Refresh link.
+- Refresh link in browser.
+- Update download/referer page link where supported.
+- Remove from scheduler where applicable.
+- Change settings.
+- Redownload.
+- Redownload with additional options.
+- Copy download link.
+- Copy download link plus file name.
+- Export download.
+- Rename file.
+- Open folder.
+- Properties.
+- Remove.
+
+Do not show actions that cannot apply to the current download state.
+
+4.9 Refresh link
+
+Implement a proper refresh-link mechanism.
+
+When a link expires:
+
+1. Preserve the existing download record.
+2. Open the associated source page when necessary.
+3. Extract a fresh media or file URL.
+4. Probe the replacement URL.
+5. Compare file identity and metadata.
+6. Preserve existing partial progress only when compatibility is verified.
+7. Ask the user whether to keep old progress or start over when compatibility is uncertain.
+8. Never write two independent transfers to the same destination file.
+9. Do not silently overwrite a larger existing file.
+
+Use the repository's link-download state machine and relink logic.
+
+4.10 Transfer filters and sorting
+
+Retain the existing filter categories:
+
+- All.
+- Downloading.
+- Seeding.
+- Paused.
+- Done.
+- Errors.
+
+Retain sorting options and the original sorting behavior.
+
+Support bulk selection and bulk operations.
+
+Preserve swipe interactions and undo behavior.
+
+4.11 Background downloads
+
+Downloads must continue when the application is minimized or the screen is off, subject to Android restrictions and user permissions.
+
+Retain:
+
+- Foreground service.
+- Persistent notifications.
+- Quick Settings tile.
+- Restart handling.
+- Reboot recovery.
+- WorkManager retry jobs.
+- Completion notifications.
+- Pause all.
+- Resume all.
+- Shut down.
+
+The app must respect explicit user shutdown and pause-all decisions.
+
+---
+
+PART 5 — VIDEO AND AUDIO EXTRACTION
+
+This is one of the most important parts of UDM.
+
+Use Maglev's existing video extraction implementation, yt-dlp integration, native Kotlin components and supporting code.
+
+Do not replace the extraction technology with a basic WebView parser.
+
+5.1 Supported platforms
+
+Preserve the platforms supported by the actual Maglev source and its yt-dlp integration.
+
+This includes support for platforms such as:
+
+- YouTube.
+- YouTube Shorts.
+- Instagram.
+- Instagram Reels.
+- X.
+- TikTok.
+- Other supported yt-dlp websites.
+
+Do not hardcode a short list if the extraction engine supports more sites.
+
+The application must use the actual supported extractor version and its update mechanism.
+
+5.2 Extraction workflow
+
+When a supported media page is shared into UDM or opened in the browser:
+
+1. Identify the URL.
+2. Classify whether it is a media page, direct file, playlist, or unsupported page.
+3. Extract available media formats.
+4. Retrieve quality information.
+5. Retrieve audio-only formats.
+6. Retrieve subtitles where available.
+7. Retrieve thumbnails and metadata where appropriate.
+8. Present a usable download selection.
+9. Add the chosen media to the actual transfer engine.
+
+Show real results only.
+
+5.3 Video quality selection
+
+Support available qualities reported by the extractor.
+
+Examples:
+
+- 144p.
+- 240p.
+- 360p.
+- 480p.
+- 720p.
+- 1080p.
+- 1440p.
+- 2160p.
+
+Do not display unavailable qualities.
+
+Show estimated file sizes when the extractor provides reliable information.
+
+5.4 Audio-only downloads
+
+Support audio-only extraction.
+
+Preserve supported formats and conversion capabilities, including MP3 and Opus routes where the source provides them.
+
+Use the existing native conversion implementation.
+
+Do not unnecessarily transcode when the original audio format is already suitable.
+
+5.5 Video and audio merging
+
+Some video platforms provide separate video and audio streams.
+
+Download both using the existing extractor and merge them through the existing native muxing workflow.
+
+Support MP4 and other valid output containers where available.
+
+Handle interrupted downloads and failed muxing without losing the source data prematurely.
+
+5.6 Playlists
+
+Preserve playlist downloads.
+
+Allow the user to review playlist items.
+
+Support:
+
+- Selecting individual items.
+- Selecting all items.
+- Queueing items.
+- Stopping a playlist job.
+- Resuming where supported.
+- Handling unavailable items.
+- Handling full storage.
+- Preserving queue state across process restarts.
+
+5.7 Sign-in and cookies
+
+Preserve the existing sign-in workflow for supported video websites.
+
+Use secure handling for cookies.
+
+Never expose cookies in logs, public download folders, exports or backups.
+
+Private browsing must never supply its cookies to the normal video extraction process.
+
+A playlist must stop using an account's session when the user revokes the relevant permission or stops using the site.
+
+5.8 Extractor updates
+
+Preserve the source's yt-dlp update mechanism.
+
+Every update must:
+
+- Check the release source.
+- Verify the expected checksum.
+- Download to a temporary location.
+- Validate the downloaded executable.
+- Replace the old version atomically.
+- Roll back if the new version fails.
+- Report the installed version accurately.
+
+Do not run unverified executables.
+
+---
+
+PART 6 — BROWSER SCREEN
+
+The Browser screen must visually follow the supplied Maglev browser screenshot.
+
+However, its tab management and browser menu interactions must follow the UDM behavior described below.
+
+Keep the same basic visual structure:
+
+- Top address bar.
+- Left-side tab button.
+- Right-side three-dot menu.
+- Browser page area.
+- Bottom navigation.
+- Browser content and media detection controls.
+
+6.1 Address bar
+
+The address bar must support:
+
+- Website URLs.
+- Search queries.
+- Autocomplete.
+- Search engine selection.
+- History suggestions.
+- Bookmark suggestions.
+- Clipboard URL suggestions.
+- URL editing.
+- Clear button.
+- Loading indicator.
+- Secure connection indication.
+- Page refresh.
+
+Single-tapping the address bar should select the entire current URL where appropriate.
+
+The user should be able to type a search query or a URL.
+
+Support custom search engines, including compatible SearXNG and other supported providers.
+
+6.2 Browser navigation
+
+Support:
+
+- Back.
+- Forward.
+- Reload.
+- Stop loading.
+- Home/start page.
+- Open link in new tab.
+- Open external app when appropriate.
+- Download link.
+- Share page.
+- Copy link.
+- Find in page.
+- Text-size adjustment.
+- Site settings.
+
+Preserve HTTPS-first behavior and its fallback logic.
+
+Use the existing browser hardening implementation.
+
+6.3 Left-side tab drawer
+
+This is a required UDM-specific modification.
+
+Remove the original visible tab-switcher placement from its previous position.
+
+Place the tab button on the left side of the browser address/header area.
+
+When pressed, open a left-side sliding drawer.
+
+The drawer must not replace the entire browser screen.
+
+It should slide in smoothly from the left.
+
+It must display the browser's open tabs.
+
+Each tab entry should display:
+
+- Page title.
+- Website domain.
+- Favicon or appropriate placeholder.
+- Thumbnail where supported.
+- Active-tab indication.
+- Close button.
+
+The currently active tab must be clearly highlighted.
+
+6.4 Tab gestures
+
+Implement these gestures:
+
+Single tap on a tab
+
+- Switch to that tab.
+- Preserve its current page and navigation state.
+- Close the drawer after selection.
+
+Long press on a tab
+
+- Enter tab-reordering mode.
+- Allow dragging the tab upward or downward.
+- Show a clear insertion position.
+- Save the new order.
+- Keep the interaction responsive.
+
+Swipe left on the tab drawer
+
+- Close the drawer.
+- Follow the finger naturally.
+- Use a smooth release animation.
+
+Swipe or drag on a tab
+
+- Reorder only when the gesture begins in the tab-reordering interaction.
+- Do not accidentally navigate the web page.
+
+Close tab
+
+- Close only the selected tab.
+- Switch to a sensible remaining tab.
+- If it was the last normal tab, create or show the start page as appropriate.
+
+Preserve tab state when switching between the four bottom navigation tabs.
+
+6.5 Browser Back behavior
+
+Back must follow a clear priority:
+
+1. Close the right-side browser menu if open.
+2. Close the left-side tab drawer if open.
+3. Close an active sheet or dialog.
+4. Exit tab-reordering mode.
+5. Navigate backward in the current web page if possible.
+6. Switch to the previous browser tab when the browser workflow requires it.
+7. Return to the previous application screen.
+
+Do not exit the entire app just because the browser tab is active.
+
+6.6 Right-side three-dot menu
+
+Keep the three-dot menu on the right side.
+
+Do not move it into the left tab drawer.
+
+Pressing it must open a right-side sliding menu.
+
+Use the earlier UDM menu structure and retain the actual functionality wherever supported.
+
+Menu requirements:
+
+- Compact header.
+- Scrollable menu body.
+- Consistent icon and text alignment.
+- Clear selected states.
+- Fixed layout where needed.
+- Smooth opening and closing.
+- No unnecessary pop-up animations.
+
+Close the menu by:
+
+- Tapping outside.
+- Pressing Back.
+- Swiping it toward the right.
+- Selecting an item that should close the menu.
+
+Use the following menu items where the underlying functionality exists:
+
+1. New Tab.
+2. Anonymous / Incognito Browsing.
+3. Bookmarks.
+4. History.
+5. Password Manager.
+6. Block Ads.
+7. Disable Adblocker on This Website.
+8. Capture Audio/Video.
+9. View Page Resources.
+10. Hide Element.
+11. Open in App.
+12. Remember Tabs & Exit Browser/App.
+13. Exit Browser/App.
+
+Do not leave dead menu items.
+
+If a feature needs to be ported, implement it properly or mark it unavailable until implementation is complete. Never make a nonfunctional option appear functional.
+
+6.7 Tab management actions
+
+Provide the following tab-management actions where appropriate:
+
+- New tab.
+- Close current tab.
+- Close other tabs.
+- Close all tabs.
+- Close all tabs and exit browser.
+- Reopen recently closed tab if supported.
+- Remember tabs and exit browser.
+- Restore saved tabs.
+- Reload all tabs.
+
+Persist normal tab state safely.
+
+Private tabs must not be persisted as normal browsing history or saved tabs.
+
+6.8 Bookmarks
+
+Support:
+
+- Add bookmark.
+- Remove bookmark.
+- Edit bookmark.
+- Bookmark folders if supported.
+- Open bookmark.
+- Search bookmarks.
+- Bookmark suggestions.
+- Empty state.
+- Persistent storage.
+
+6.9 History
+
+Support:
+
+- Browsing history.
+- Search history.
+- Recent pages.
+- Open history entry.
+- Remove one entry.
+- Clear history.
+- Clear selected time ranges where supported.
+
+Private browsing must not create normal history records.
+
+6.10 Password manager
+
+Provide secure credential storage only if implemented with proper Android secure storage.
+
+Never store passwords in plaintext.
+
+Require appropriate user authentication or Android-protected storage.
+
+Do not log passwords or include them in backup exports.
+
+6.11 Find in page
+
+Support:
+
+- Search text on the current page.
+- Next match.
+- Previous match.
+- Match count where available.
+- Clear search.
+- Close the find bar.
+
+---
+
+PART 7 — ADVANCED AD BLOCKING AND TRACKER PROTECTION
+
+Ad blocking is a major requirement.
+
+Use the existing Maglev browser ad-blocking architecture, including Brave's adblock-rust engine and its Kotlin/Rust filter integration.
+
+Do not replace it with a simple JavaScript URL blacklist.
+
+The objective is to block as many advertisements, trackers, malicious redirects, unwanted pop-ups and intrusive page elements as practically possible.
+
+Never claim that every ad on every website can be blocked.
+
+7.1 Network-level ad blocking
+
+Use the native filtering engine to evaluate network requests.
+
+Filter by:
+
+- Request URL.
+- Request type.
+- Source hostname.
+- Destination hostname.
+- Third-party status.
+- Resource category.
+- Filter-list rules.
+- Site-specific exceptions.
+- User-defined rules.
+
+Support relevant resource types:
+
+- Scripts.
+- Images.
+- Stylesheets.
+- Fonts.
+- XHR/fetch.
+- Media.
+- Frames.
+- Pop-ups.
+- Tracking endpoints.
+- Other supported request types.
+
+Block matching requests before they load whenever the platform permits.
+
+Do not block ordinary site functionality indiscriminately.
+
+7.2 Filter lists
+
+Retain the existing filter-list architecture and available built-in lists.
+
+The source documents nine built-in filter lists, including:
+
+- EasyList.
+- EasyPrivacy.
+- uBlock Origin filter lists.
+- HaGeZi lists.
+- Other configured lists.
+
+Preserve the ability to access the wider uBlock Origin list catalog through browser settings where supported.
+
+Allow:
+
+- Enable list.
+- Disable list.
+- Update list.
+- View list status.
+- View last update.
+- Retry failed update.
+- Restore default lists.
+- Add custom filter lists where supported.
+
+Automatically enable appropriate language or regional lists only where the existing implementation supports that behavior.
+
+7.3 Cosmetic filtering
+
+Implement cosmetic filtering to hide unwanted page elements.
+
+Support the relevant rules available in the filter engine:
+
+- CSS selectors.
+- Element hiding.
+- Procedural cosmetic operators supported by the configured engine.
+- ":has-text(...)" and ":remove()" where supported by the configured parser.
+- Site-specific cosmetic rules.
+- Frame-aware cosmetic application.
+
+Do not claim support for syntax the engine does not actually parse.
+
+7.4 Scriptlets and page fixes
+
+Preserve uBlock Origin-style page-fix mechanisms already included in the source.
+
+Apply supported page fixes and scriptlets to reduce intrusive overlays and unwanted page behavior.
+
+Keep these operations scoped to the relevant site and rule.
+
+Do not inject unsafe scripts into unrelated websites.
+
+7.5 Pop-up blocking
+
+Block unwanted pop-ups using the browser's popup policy.
+
+Support these policies:
+
+- Ask.
+- Block.
+- Allow.
+
+Handle new-window requests properly.
+
+Support:
+
+- New tab.
+- Blocked.
+- Ask.
+- Open in app.
+
+Never allow a malicious site to open unlimited windows.
+
+7.6 Redirect protection
+
+Use the existing redirect protection and site rules.
+
+Block known malicious or unwanted redirect destinations.
+
+Keep blocked destination choices associated with the relevant tab.
+
+Do not break normal login redirects, payment flows or legitimate navigation unnecessarily.
+
+7.7 Tracking protection
+
+Reduce tracking through:
+
+- Known tracking-domain blocking.
+- Third-party tracker filtering.
+- Privacy filter lists.
+- Tracking-parameter removal from URLs.
+- Global Privacy Control signal where supported.
+- CNAME uncloaking where supported by the source implementation.
+- Known cryptomining/miner blocking.
+- Unwanted analytics blocking.
+
+Preserve site functionality when a rule is too broad.
+
+7.8 Cookie and consent notices
+
+Hide or reduce cookie notices where supported by the existing filter lists and cosmetic rules.
+
+Do not automatically accept cookies or grant consent on behalf of the user.
+
+Do not bypass consent choices.
+
+7.9 Invasive website overlays
+
+Where supported, hide:
+
+- Intrusive app-install banners.
+- Unwanted page overlays.
+- Empty advertising placeholders.
+- Annoying promotional overlays.
+- Known pop-up banners.
+
+The user must be able to manage site-specific rules.
+
+7.10 HTTPS upgrade
+
+Preserve HTTPS-first behavior.
+
+Attempt secure HTTPS navigation when supported.
+
+Use the documented fallback behavior when a website does not support HTTPS.
+
+Do not silently downgrade a secure session without the browser's normal navigation safeguards.
+
+7.11 Site-specific blocking controls
+
+Provide:
+
+- Disable blocking for this website.
+- Re-enable blocking for this website.
+- View active blocking status.
+- Manage site exceptions.
+- Manage custom rules.
+- Reset site rules.
+
+A site exception must not disable protection globally.
+
+7.12 Filter-list update safety
+
+Preserve the existing filter update system.
+
+It must:
+
+1. Download filter data.
+2. Verify expected checksums/signatures where applicable.
+3. Validate the data.
+4. Compile or prepare the new engine.
+5. Run canary checks.
+6. Swap the active generation atomically.
+7. Roll back if validation fails.
+
+Never replace the active filter database with incomplete or corrupted data.
+
+7.13 Blocking statistics
+
+Show honest statistics when supported:
+
+- Requests checked.
+- Requests blocked.
+- Trackers blocked.
+- Current site blocking status.
+- Active filter lists.
+
+Do not fabricate numbers.
+
+7.14 Blocking limitations
+
+The browser must use strong practical protection, but recognize that some advertising is:
+
+- Served from the same domain as website content.
+- Inserted directly into video streams.
+- Dynamically generated.
+- Obfuscated.
+- Delivered through first-party APIs.
+- Not identifiable through available filter rules.
+
+Do not falsely advertise universal blocking.
+
+Do not bypass paywalls, authentication, DRM or access controls.
+
+---
+
+PART 8 — MEDIA DETECTION IN THE BROWSER
+
+This is another major UDM-specific change.
+
+Maglev already has browser media detection and a found-files tray.
+
+Retain its actual detection technology but change how results are presented.
+
+8.1 Detection priority
+
+The browser must prioritize genuine video and audio media.
+
+Primary targets:
+
+- MP4.
+- WebM.
+- MKV where directly accessible.
+- MP3.
+- M4A.
+- AAC.
+- OGG.
+- Opus.
+- WAV.
+- HLS M3U8.
+- DASH MPD.
+- Other supported audio/video formats.
+
+Do not treat every network request as a downloadable file.
+
+8.2 Exclude advertisements and unrelated resources
+
+Do not show ordinary:
+
+- Advertisements.
+- Tracking requests.
+- Analytics.
+- Beacon requests.
+- Pixel images.
+- Banner images.
+- Small decorative icons.
+- Website scripts.
+- CSS.
+- Fonts.
+- Thumbnails when they are not the actual media.
+- Unrelated page assets.
+
+Use the combination of:
+
+- Native request classification.
+- MIME type.
+- File extension.
+- Response headers.
+- Content size.
+- Resource type.
+- Filter rules.
+- URL characteristics.
+- Media-player context.
+- Duplicate detection.
+- Source-host information.
+
+A large file must not automatically be classified as a video.
+
+A media URL must be validated before presenting it as downloadable.
+
+8.3 Main detected media
+
+When the page contains a main video or audio item:
+
+- Identify the primary media.
+- Display it in the download area at the top of the browser.
+- Show a useful title.
+- Show media type.
+- Show available quality.
+- Show file size if known.
+- Provide a download action.
+- Provide additional format choices where available.
+
+The detected-media area must appear near the top download control area, as requested.
+
+Do not retain Maglev's original bottom-positioned detected-file tray as the primary presentation.
+
+8.4 Multiple media files
+
+If a page contains multiple legitimate media items:
+
+- Show the main item first.
+- Allow the user to view other detected media.
+- Support multi-select where supported.
+- Allow selected media to be added to the download queue.
+- Filter duplicates.
+- Avoid repeatedly showing the same media on every page refresh.
+
+8.5 HLS and DASH
+
+Retain the existing HLS and DASH support.
+
+Support:
+
+- M3U8 playlists.
+- MPD manifests.
+- Variant selection.
+- Quality selection.
+- Audio/video track handling.
+- Segment downloading.
+- AES-128 HLS decryption where supported by the source.
+- Stream joining.
+- Output muxing.
+- Proper headers and cookies where required.
+
+Never claim that unsupported DRM-protected streams can be downloaded.
+
+8.6 Stream request headers
+
+Preserve the source's stream-header retry logic.
+
+If a stream returns an authorization failure:
+
+- Try the valid captured User-Agent/header combination.
+- Use the documented retry sequence.
+- Avoid repeated unnecessary network requests.
+- Preserve the successful header set for the actual download.
+- Do not expose cookies or authorization tokens.
+
+---
+
+PART 9 — SEARCH SCREEN
+
+The Search screen must match the supplied screenshot.
+
+Preserve its visual proportions and layout.
+
+The screen should contain:
+
+- Search heading.
+- Filter/settings action.
+- Search field.
+- Category chips.
+- Search results.
+- Empty state.
+- Source disclaimer.
+- Bottom navigation.
+
+9.1 Search categories
+
+Preserve available search categories from the source.
+
+The screenshot shows categories such as:
+
+- All.
+- Movies.
+- TV.
+- Anime.
+- Music.
+
+Do not remove other source-supported categories.
+
+The category row should scroll horizontally when the available width is insufficient.
+
+9.2 Multi-source search
+
+Preserve the actual multi-source search architecture.
+
+Search across the enabled providers in parallel.
+
+The source advertises multiple sources searched at once and includes a broad set of torrent providers.
+
+Preserve:
+
+- Source configuration.
+- Enabled/disabled providers.
+- Custom providers where supported.
+- Torznab support.
+- DHT search.
+- Category filtering.
+- Source health monitoring.
+- Timeout handling.
+- Error handling.
+- Result aggregation.
+- Duplicate merging.
+- Stable result ordering.
+
+Do not show fake search results.
+
+9.3 Search results
+
+Display:
+
+- Title.
+- Size.
+- Source.
+- Seeders.
+- Leechers.
+- Relevant metadata.
+- Quality information where available.
+- Add/download action.
+
+Use actual provider data.
+
+Handle sources that are:
+
+- Searching.
+- Done.
+- Empty.
+- Timed out.
+- Error.
+- Blocked.
+- Challenge-protected.
+
+Do not let one unavailable provider crash the entire search.
+
+9.4 Search filters
+
+Preserve sorting and filtering features.
+
+Include applicable filters such as:
+
+- Category.
+- Size.
+- Quality.
+- Seeders.
+- Search source.
+- Other filters already supported by the source.
+
+Retain recent searches.
+
+9.5 Add search result
+
+When the user chooses a torrent result:
+
+1. Validate the source.
+2. Resolve metadata.
+3. Display the torrent preview where required.
+4. Allow file selection.
+5. Check storage.
+6. Add it to the actual Rust engine.
+7. Show the added status.
+
+Prevent duplicate additions.
+
+9.6 Search disclaimer
+
+Preserve the source's disclaimer concept:
+
+The application does not host or index the content itself; the user is responsible for what they download.
+
+Do not remove the disclaimer.
+
+---
+
+PART 10 — TORRENT ENGINE
+
+The torrent engine is a core part of the application.
+
+Use Maglev's existing Rust engine and its vendored librqbit implementation.
+
+Do not replace it with a JavaScript torrent library.
+
+Preserve:
+
+- Magnet links.
+- Torrent files.
+- Torrent URLs.
+- DHT.
+- Trackers.
+- Peer discovery.
+- Peer connections.
+- IPv6 support.
+- uTP support where configured.
+- Torrent metadata resolution.
+- File selection.
+- Piece priorities.
+- Queue planning.
+- Download limits.
+- Seeding.
+- Seeding limits.
+- Resume persistence.
+- Torrent detail views.
+- Streaming before completion where supported.
+
+10.1 Torrent file selection
+
+Allow the user to choose which files to download.
+
+Show:
+
+- File name.
+- File size.
+- Selected state.
+- File priority.
+
+Support:
+
+- Select all.
+- Deselect all.
+- Filter files.
+- Download selected files.
+
+10.2 Torrent detail screen
+
+Preserve:
+
+- Torrent name.
+- Overall progress.
+- Download speed.
+- Upload speed.
+- Peers.
+- Trackers.
+- File list.
+- Piece information.
+- Health information.
+- Pause/resume.
+- Recheck.
+- Priority controls.
+- Tracker editing where supported.
+
+10.3 Seeding
+
+Support seeding.
+
+Allow the user to configure:
+
+- Seed ratio limits.
+- Seed time limits.
+- Queue limits.
+- Active download limits.
+- Active seed limits.
+
+Respect the user's settings.
+
+10.4 Torrent file safety
+
+Never silently overwrite unrelated files.
+
+If files were moved, deleted, or conflict with an existing larger file, ask the user to resolve the situation.
+
+Preserve file-health checks and safe takeover logic.
+
+10.5 Torrent streaming
+
+Preserve the ability to play suitable torrent media before the entire download is finished.
+
+Use the existing readiness checks and local stream server.
+
+Do not expose the stream server to the public network.
+
+---
+
+PART 11 — FEEDS AND AUTOMATIC DOWNLOADS
+
+Preserve Maglev's RSS/feed functionality.
+
+Support:
+
+- Add feed.
+- Remove feed.
+- Edit feed.
+- Refresh feed.
+- View feed episodes/items.
+- Follow/unfollow.
+- Feed rules.
+- Automatic downloads.
+- Queueing.
+- Duplicate prevention.
+- Persistent scheduling.
+
+Use the existing Kotlin feed worker and feed parser.
+
+11.1 Feed rules
+
+Allow rules to match available metadata such as:
+
+- Title.
+- Season.
+- Episode.
+- Category.
+- Other supported feed fields.
+
+Rules must be deterministic and must not create repeated downloads.
+
+11.2 Background automation
+
+Use WorkManager and the existing scheduling architecture.
+
+Respect network and battery restrictions.
+
+---
+
+PART 12 — SUBTITLE SYSTEM
+
+Preserve the existing subtitle system and its provider integrations.
+
+The repository includes a multi-source subtitle implementation.
+
+Do not replace it with a single hardcoded provider.
+
+Support:
+
+- Subtitle search.
+- Video-title matching.
+- File-name matching.
+- Language preferences.
+- Season/episode matching.
+- Provider selection.
+- Downloading.
+- Saving subtitles.
+- Existing subtitle handling.
+- OpenSubtitles integration where configured.
+- Subtitle history and status.
+
+Support the source's subtitle workflow states.
+
+Handle rate limits, offline providers and unavailable subtitles gracefully.
+
+Do not claim that a subtitle exists when no provider returned one.
+
+---
+
+PART 13 — DEBRID SERVICES
+
+Preserve the existing debrid architecture.
+
+The source documents integrations for:
+
+- TorBox.
+- AllDebrid.
+- Real-Debrid.
+- Offcloud.
+
+Some integrations are experimental.
+
+Preserve their actual status and limitations.
+
+Support:
+
+- Account setup.
+- Secure token storage.
+- Account status.
+- Torrent submission.
+- Cache checking where supported.
+- Job monitoring.
+- File retrieval.
+- Download handoff.
+- Expired link handling.
+- Disconnect.
+- Token revocation.
+
+Never store account tokens in plaintext logs or public exports.
+
+Do not present experimental integrations as fully stable.
+
+---
+
+PART 14 — SETTINGS SCREEN
+
+The Settings screen must visually match the supplied settings screenshot.
+
+This is a very important requirement.
+
+Reproduce:
+
+- SETTINGS heading.
+- Search settings field.
+- Needs attention section.
+- Warning banners.
+- Group headings.
+- Dark grouped cards.
+- Icons.
+- Setting labels.
+- Right-side values.
+- Chevron indicators.
+- Bottom navigation.
+
+Use the same compact visual hierarchy and spacing.
+
+14.1 Settings search
+
+Search settings must be functional.
+
+Search all available settings using the existing settings index.
+
+When a setting is selected:
+
+- Navigate to the correct setting.
+- Highlight the matching row where appropriate.
+- Clear the search field when returning.
+- Do not leave the keyboard unexpectedly open.
+
+Every setting must be searchable.
+
+14.2 Needs attention
+
+Preserve relevant warning banners:
+
+- Battery restrictions.
+- Notification permissions.
+- Storage access problems.
+- Lost SAF folder access.
+- Configuration warnings.
+- Other existing permission or engine warnings.
+
+Every warning must offer a working recovery action where applicable.
+
+Example:
+
+Android may stop downloads to save battery.
+
+Button:
+Allow background.
+
+It must open the correct Android settings page and refresh permission status afterward.
+
+14.3 Settings groups
+
+Preserve all existing Maglev settings.
+
+Use the following groups and their original functional destinations.
+
+App
+
+- About.
+- Updates.
+- Stats.
+- Tips.
+
+General
+
+- Appearance.
+- Assistant.
+- Browser.
+- Notifications.
+- Backup and restore.
+
+Finding things
+
+- Search sources.
+- Auto-download.
+- Subtitles.
+
+Transfers
+
+- Adding and finishing.
+- Video sites.
+- Debrid services.
+- Speed and sharing.
+- Storage.
+- Scheduling.
+- Watches.
+
+Network and power
+
+- Network.
+- Power.
+
+Also retain any additional settings pages present in the actual source repository.
+
+Do not delete a setting merely because it is not visible in the screenshot.
+
+14.4 Appearance
+
+Preserve:
+
+- OLED.
+- Dim.
+- Light.
+- System appearance where supported.
+- Accent colors.
+- Font styles.
+- Density settings.
+- Transfer name line settings.
+- App icon options.
+- Tab preferences.
+
+Apply theme changes live.
+
+14.5 Assistant
+
+Preserve the existing experimental assistant implementation.
+
+Support configured providers and secure API-key storage.
+
+Preserve:
+
+- Chat turns.
+- Streaming.
+- Tool proposals.
+- Confirmation.
+- Plans.
+- Provider configuration.
+- Safety checks.
+- Error states.
+
+Do not expose API keys.
+
+Do not silently execute sensitive operations.
+
+14.6 Browser settings
+
+Preserve all browser settings, including:
+
+- Ad blocking.
+- Filter lists.
+- Pop-up policy.
+- Redirect controls.
+- Site exceptions.
+- Site rules.
+- Private browsing.
+- Browser text size.
+- Search engine.
+- History.
+- Bookmarks.
+- Other browser preferences.
+
+14.7 Notifications
+
+Preserve:
+
+- Notification permissions.
+- Background service notification settings.
+- Completion notifications.
+- Download summaries.
+- Quick Settings tile.
+
+14.8 Backup and restore
+
+Preserve backup and restore.
+
+Back up supported user data safely:
+
+- Preferences.
+- Settings.
+- Bookmarks.
+- History where selected.
+- Feed definitions.
+- Other supported configuration.
+
+Do not export:
+
+- Passwords.
+- API keys.
+- Private authentication tokens.
+- Cookies.
+- Sensitive private browsing data.
+
+Restore must validate the backup before changing the live database.
+
+Use safe migration and rollback behavior.
+
+14.9 Search sources
+
+Preserve provider management.
+
+Allow users to:
+
+- Enable providers.
+- Disable providers.
+- Configure supported providers.
+- Add custom sources where supported.
+- Configure Torznab.
+- Review provider status.
+
+14.10 Auto-download
+
+Preserve automatic feed/download rules.
+
+Make the enabled/disabled status clear.
+
+14.11 Subtitles
+
+Preserve subtitle language and provider configuration.
+
+14.12 Adding and finishing
+
+Preserve:
+
+- Download parts.
+- Queue limits.
+- Retry behavior.
+- Completion behavior.
+- File operations.
+- Other source-supported download preferences.
+
+14.13 Video sites
+
+Preserve:
+
+- yt-dlp version.
+- Update status.
+- Site support.
+- Sign-in status.
+- Cookies management.
+- Extraction preferences.
+
+14.14 Speed and sharing
+
+Preserve:
+
+- Download speed limits.
+- Upload speed limits.
+- Active transfer limits.
+- Queue behavior.
+- Boost mode where available.
+- Share integration.
+
+14.15 Storage
+
+Preserve:
+
+- Download directory.
+- SAF folder picker.
+- Default folder.
+- Staging behavior.
+- Free-space checks.
+- Folder permissions.
+- File organization.
+- Sort by type where supported.
+
+14.16 Scheduling
+
+Preserve scheduling functionality.
+
+Support configured download windows and the existing scheduling rules.
+
+14.17 Watches
+
+Preserve Watches functionality and its background checking rules.
+
+Do not automatically download from risky sources unless the user has explicitly enabled the corresponding setting.
+
+14.18 Network and power
+
+Preserve:
+
+- Wi-Fi-only mode.
+- VPN requirements where supported.
+- Network restrictions.
+- Battery threshold.
+- Charging-only mode.
+- Network change handling.
+- Storage restrictions.
+
+A transfer paused by a rule must resume only when that rule clears.
+
+A transfer paused manually by the user must remain paused.
+
+---
+
+PART 15 — STATISTICS AND ABOUT
+
+Preserve the Stats screen.
+
+Show actual information, including supported statistics such as:
+
+- Downloads by day.
+- Completed downloads.
+- Downloaded data.
+- Download activity.
+- Other existing metrics.
+
+Do not invent data.
+
+Preserve About:
+
+- UDM identity.
+- Application version.
+- Credits.
+- Open-source licenses.
+- Third-party notices.
+- Update information.
+- Legal information.
+
+Keep original license attribution.
+
+---
+
+PART 16 — PERFORMANCE AND OPTIMIZATION
+
+Performance is a mandatory engineering requirement.
+
+Do not sacrifice performance for decorative effects.
+
+Do not sacrifice functionality for a smaller APK.
+
+The application must be optimized at every architectural layer.
+
+16.1 React Native performance
+
+Use the existing React Native and Expo architecture.
+
+Optimize:
+
+- Component rendering.
+- State updates.
+- Context subscriptions.
+- List rendering.
+- Screen transitions.
+- Memory allocation.
+- Expensive calculations.
+- Image handling.
+- Navigation state.
+
+Use FlashList or the existing efficient list implementation where appropriate.
+
+Avoid unnecessary re-renders.
+
+Memoize expensive components and calculations only where measurement supports it.
+
+Do not make every component update whenever download telemetry changes.
+
+16.2 UI smoothness
+
+Target a stable 60 FPS on ordinary supported devices.
+
+Where hardware and display refresh rate allow, take advantage of higher refresh rates.
+
+Avoid:
+
+- Heavy JS-thread work.
+- Nested scrolling.
+- Excessive layout calculations.
+- Large synchronous JSON parsing.
+- Repeated database reads during scrolling.
+- Excessive animation loops.
+- Unnecessary blur effects.
+- Large image decoding on the UI thread.
+
+Use native/UI-thread animation for gestures.
+
+Use the existing Reanimated implementation where appropriate.
+
+16.3 Download performance
+
+Preserve the native Rust download engine.
+
+Optimize:
+
+- HTTP concurrency.
+- Chunk allocation.
+- Disk writes.
+- Resume metadata.
+- Queue planning.
+- Buffer sizes.
+- Network scheduling.
+- Retry behavior.
+
+Retain configurable multipart downloads.
+
+Do not hardcode an unsafe maximum number of connections.
+
+Respect server limits and device resources.
+
+16.4 Rust optimization
+
+Preserve the existing release profile and performance-oriented Rust build configuration.
+
+Inspect:
+
+- LTO.
+- Codegen units.
+- Optimization level.
+- Binary stripping.
+- Dependency duplication.
+- Unnecessary crate features.
+
+Do not remove panic handling or error recovery merely to save binary size.
+
+16.5 Kotlin optimization
+
+Avoid blocking the main thread.
+
+Use appropriate dispatchers.
+
+Keep long-running operations off the UI thread.
+
+Avoid unnecessary foreground-service restarts.
+
+Avoid excessive polling.
+
+Retain process-death recovery.
+
+16.6 Browser optimization
+
+Multiple tabs must not consume unlimited memory.
+
+Use tab lifecycle management.
+
+Preserve live tabs where practical.
+
+Allow inactive tabs to sleep where the source supports it.
+
+Do not reload every tab unnecessarily.
+
+Do not destroy a tab's state when switching to another tab.
+
+Keep ad filtering efficient.
+
+Compile and cache filter engines safely.
+
+16.7 Database optimization
+
+Use the existing SQLite architecture.
+
+Avoid excessive writes.
+
+Use transactions.
+
+Index frequently queried data.
+
+Avoid loading entire histories or transfer lists into memory when unnecessary.
+
+Preserve database migration safety.
+
+16.8 Battery optimization
+
+Reduce unnecessary background work.
+
+Use appropriate WorkManager scheduling.
+
+Avoid excessive polling.
+
+Respect Android battery restrictions.
+
+Keep essential background downloads reliable when the user has granted the required permissions.
+
+16.9 Memory management
+
+Prevent memory leaks.
+
+Dispose of unused WebViews, listeners and native resources.
+
+Clean up temporary files safely.
+
+Do not keep every inactive browser tab fully active indefinitely.
+
+Do not repeatedly allocate large media buffers.
+
+16.10 Device compatibility
+
+The application must work across supported Android devices.
+
+Test on:
+
+- Low-memory devices.
+- Mid-range phones.
+- High-performance phones.
+- Different Android versions.
+- Different screen densities.
+- 32-bit ARM where supported.
+- 64-bit ARM.
+- x86_64 emulators where supported.
+
+Do not optimize only for one device.
+
+The target test device includes an Infinix Hot 50i with 6 GB RAM.
+
+---
+
+PART 17 — ANDROID NATIVE ARCHITECTURE
+
+Preserve Maglev's three-layer architecture.
+
+Layer 1: TypeScript / React Native
+
+Owns:
+
+- UI.
+- Screens.
+- Navigation.
+- Settings presentation.
+- Search presentation.
+- Browser UI.
+- Feeds.
+- Watches.
+- Subtitles.
+- Assistant.
+- Stats.
+- Backups.
+- User-facing messages.
+
+It must not invent transfer state.
+
+Layer 2: Kotlin / Android
+
+Owns:
+
+- Engine lifecycle.
+- Android APIs.
+- Foreground service.
+- Notifications.
+- Quick Settings tile.
+- Browser WebView integration.
+- Storage.
+- SAF.
+- WorkManager.
+- Background retries.
+- Restart recovery.
+- Video extraction execution.
+- Android permissions.
+- Native update handling.
+
+Layer 3: Rust
+
+Owns:
+
+- Torrent engine.
+- librqbit session.
+- Torrent state.
+- Queue planner.
+- HTTP/HTTPS downloads.
+- Download persistence.
+- HLS/DASH saving.
+- Stream server.
+- File health.
+- Native download decisions.
+
+Preserve the existing bridge between all three layers.
+
+Do not bypass the bridge or create inconsistent duplicate state.
+
+17.1 Native bridge safety
+
+Preserve the documented JSON-over-JNI interface.
+
+Maintain:
+
+- Result envelopes.
+- Error handling.
+- Correct snake_case/camelCase conversion.
+- Thread safety.
+- JNI panic protection.
+- Kotlin exception protection.
+- Actual telemetry values.
+
+Never fabricate a successful result when the native operation failed.
+
+Never allow native errors to crash the application unnecessarily.
+
+---
+
+PART 18 — DATA PERSISTENCE AND RECOVERY
+
+All important operations must survive application closure and process death.
+
+Preserve the source's persistence architecture.
+
+Persist:
+
+- Download records.
+- Torrent sessions.
+- Resume metadata.
+- User settings.
+- Browser history.
+- Bookmarks.
+- Normal saved tabs.
+- Feed definitions.
+- Schedules.
+- Search preferences.
+- Filter-list state.
+- Other supported preferences.
+
+Private browsing data must remain private.
+
+Do not store sensitive cookies or headers in public download resume files.
+
+After process death:
+
+1. Reinitialize the engine.
+2. Load saved configuration.
+3. Restore torrent and link-download state.
+4. Recover scheduled work.
+5. Rebuild UI from actual engine snapshots.
+6. Restart background service only when appropriate.
+7. Respect explicit user shutdown and pause-all state.
+
+Never lose completed downloads because the application process was killed.
+
+---
+
+PART 19 — SECURITY AND PRIVACY
+
+Implement strong application security.
+
+Requirements:
+
+- Secure API-key storage.
+- Secure debrid token storage.
+- Safe cookie handling.
+- No sensitive debug logging.
+- Private browsing isolation.
+- Safe backup exclusions.
+- Secure download-link handling.
+- Safe update verification.
+- Safe filter-list updates.
+- No arbitrary code execution from untrusted page content.
+- No insecure public stream server.
+- Correct Android permissions.
+
+Do not silently collect browsing data.
+
+Do not send browsing history to an external server unless a feature explicitly requires it and the user has consented.
+
+---
+
+PART 20 — APPLICATION BRANDING
+
+The application name is UDM.
+
+Create a professional application identity without changing the required UI design.
+
+Provide:
+
+- Launcher icon.
+- Adaptive icon.
+- Splash screen.
+- Application name.
+- About identity.
+- Notification identity.
+
+Do not modify the core visual design to introduce a completely different color palette.
+
+The default interface must retain the supplied OLED/lime appearance.
+
+---
+
+PART 21 — BUILD SYSTEM AND DEPENDENCIES
+
+Use the repository's supported build configuration.
+
+Inspect:
+
+- Node version.
+- npm lockfile.
+- Expo SDK.
+- React Native version.
+- Android Gradle Plugin.
+- Gradle wrapper.
+- Java version.
+- Android SDK.
+- Android NDK.
+- Rust toolchain.
+- Cargo dependencies.
+- Native module configuration.
+
+Do not randomly upgrade dependencies.
+
+Upgrade only when required and verify compatibility.
+
+Preserve the existing native build system.
+
+Generate the Android project using the repository's Expo prebuild process when required.
+
+Do not assume that a checked-in Android project or Gradle wrapper exists if the repository generates it.
+
+21.1 Rust Android builds
+
+Build the native Rust library for the supported Android ABIs.
+
+Preserve the repository's required ABI set:
+
+- arm64-v8a.
+- armeabi-v7a.
+- x86_64.
+
+Ensure the correct ".so" libraries are packaged.
+
+A JavaScript-only build without the actual Rust native library is not a complete application.
+
+21.2 APK variants
+
+Produce the appropriate APK variants:
+
+- arm64-v8a.
+- armeabi-v7a.
+- x86_64.
+- Universal APK where supported.
+
+Do not claim that an APK is universal if it contains only one architecture.
+
+21.3 APK size
+
+Use the source's ABI split and size-reduction mechanisms.
+
+Remove only genuinely unused dependencies.
+
+Preserve required native libraries.
+
+Use R8 and resource shrinking where compatible.
+
+Do not break reflection, JNI, WebView, yt-dlp, or native module functionality.
+
+---
+
+PART 22 — TESTING REQUIREMENTS
+
+Do not stop after the application compiles.
+
+Use the source repository's existing testing infrastructure.
+
+Run:
+
+- TypeScript type checking.
+- JavaScript test suite.
+- Search tests.
+- Assistant tests.
+- Browser tests.
+- Settings tests.
+- Download tests.
+- Torrent tests.
+- Kotlin unit tests.
+- Rust unit tests.
+- TLA+ state-machine models.
+- Maestro Android UI tests.
+- Build checks.
+- Signing checks.
+- Native ABI checks.
+
+Use the repository's actual commands and workflows.
+
+The source documents "npm run check", "npx tsc --noEmit", and "npm run models" as important validation steps.
+
+Do not silently skip failing tests.
+
+Explain any unsupported or environment-dependent test.
+
+22.1 UI tests
+
+Verify:
+
+- Transfers screen.
+- Search screen.
+- Browser screen.
+- Settings screen.
+- Bottom navigation.
+- Empty states.
+- Search results.
+- Settings search.
+- Tab drawer.
+- Three-dot menu.
+- Back navigation.
+- Swipe gestures.
+- Long-press tab reordering.
+- Browser downloads.
+- Download context menus.
+
+22.2 Functional tests
+
+Verify:
+
+- Direct HTTP download.
+- HTTPS download.
+- Multipart download.
+- Pause.
+- Resume.
+- Restart.
+- Retry.
+- Link refresh.
+- Torrent download.
+- Magnet download.
+- File selection.
+- Seeding.
+- HLS.
+- DASH.
+- Video extraction.
+- Audio extraction.
+- Playlist downloads.
+- Subtitle search.
+- Browser media detection.
+- Ad blocking.
+- Popup blocking.
+- Bookmarks.
+- History.
+- Feeds.
+- Background service.
+- Process restart.
+- Backup and restore.
+
+22.3 Performance tests
+
+Measure:
+
+- Cold startup time.
+- Warm startup time.
+- Frame drops.
+- Screen transition time.
+- Scroll smoothness.
+- Memory usage.
+- CPU usage.
+- Battery usage.
+- Background download stability.
+- Browser multi-tab memory.
+- Large download stability.
+- APK size.
+
+Record actual measurements.
+
+Do not write that the app is fully optimized without evidence.
+
+---
+
+PART 23 — IMPLEMENTATION RULES
+
+These rules are mandatory.
+
+1. Inspect the full repository before editing.
+2. Identify the actual implementation of every requested feature.
+3. Reuse existing working code.
+4. Preserve source functionality.
+5. Do not replace native functionality with mocks.
+6. Do not create duplicate engines.
+7. Do not leave dead buttons.
+8. Do not silently remove settings.
+9. Do not invent unsupported website integrations.
+10. Do not fabricate search results.
+11. Do not fabricate download progress.
+12. Do not claim that every advertisement can be blocked.
+13. Do not remove required license notices.
+14. Do not make unsafe changes to update signing.
+15. Do not break database migrations.
+16. Do not break background download recovery.
+17. Do not modify the original upstream branch.
+18. Work in the designated UDM development branch.
+19. Make changes in small, testable stages.
+20. Run relevant tests after every stage.
+
+If the provided repository contains a working implementation of a feature, preserve and adapt it rather than reimplementing it.
+
+If a requested UDM-specific feature does not exist in Maglev, implement it as a compatible extension of the existing architecture.
+
+Do not claim that a feature has been ported from the older UDM source unless that source is actually available and inspected.
+
+---
+
+PART 24 — REQUIRED DEVELOPMENT PHASES
+
+Follow this order.
+
+Phase 1 — Repository audit
+
+Inspect all source folders.
+
+Produce a feature inventory.
+
+Identify:
+
+- Existing features.
+- Existing engines.
+- Existing screens.
+- Existing native modules.
+- Existing dependencies.
+- Existing tests.
+- Existing build workflows.
+- Required branding changes.
+- Missing UDM-specific features.
+
+Do not begin destructive changes before the audit.
+
+Phase 2 — Architecture and integration plan
+
+Map every feature to its existing implementation.
+
+Identify which features can be reused directly.
+
+Identify which features need UI adaptation.
+
+Identify which UDM-specific features need new implementation.
+
+Do not duplicate the engine.
+
+Phase 3 — Branding
+
+Implement the UDM application identity.
+
+Keep required attribution and license information.
+
+Phase 4 — UI implementation
+
+Reproduce all four screenshots.
+
+Implement:
+
+- Transfers.
+- Search.
+- Browser.
+- Settings.
+
+Match the screenshot proportions and visual design.
+
+Phase 5 — Browser integration
+
+Implement:
+
+- Left tab drawer.
+- Tab gestures.
+- Right three-dot drawer.
+- UDM menu.
+- Browser back behavior.
+- Bookmarks.
+- History.
+- Private browsing.
+- Browser media detection.
+
+Phase 6 — Ad blocking
+
+Integrate and verify:
+
+- Network filtering.
+- Filter lists.
+- Cosmetic filtering.
+- Scriptlets.
+- Popup blocking.
+- Redirect protection.
+- Tracker blocking.
+- Site exceptions.
+- Safe filter updates.
+
+Phase 7 — Download integration
+
+Verify and improve:
+
+- Direct downloads.
+- Video extraction.
+- Audio extraction.
+- HLS/DASH.
+- Torrent downloads.
+- Download controls.
+- Link refresh.
+- Context menus.
+- Storage.
+
+Phase 8 — Other Maglev features
+
+Verify and preserve:
+
+- Search providers.
+- Feeds.
+- Auto-download.
+- Subtitles.
+- Debrid.
+- Assistant.
+- Stats.
+- Watches.
+- Backup.
+- Scheduling.
+- Notifications.
+- Updates.
+
+Phase 9 — Optimization
+
+Measure actual performance.
+
+Fix the most important bottlenecks.
+
+Do not make arbitrary changes without measurement.
+
+Phase 10 — Testing
+
+Run all relevant automated and manual tests.
+
+Fix failures.
+
+Repeat tests after fixes.
+
+Phase 11 — APK build
+
+Build all supported APK variants.
+
+Verify:
+
+- APK installation.
+- Package identity.
+- Native library presence.
+- Signing.
+- App startup.
+- Core functionality.
+
+Phase 12 — Final delivery
+
+Provide:
+
+- Source changes.
+- Feature inventory.
+- Implemented features.
+- Known limitations.
+- Test results.
+- Performance measurements.
+- APK artifacts.
+- Build logs.
+- Version information.
+
+Do not claim completion until the actual application has been built and tested.
+
+---
+
+PART 25 — FINAL ACCEPTANCE CRITERIA
+
+The project is complete only when all of the following are true:
+
+- UDM is a real Android application, not a prototype.
+- All four primary screens closely match the supplied screenshots.
+- Bottom navigation order is correct.
+- Browser tab drawer opens from the left.
+- Browser three-dot menu remains on the right.
+- Browser gestures work correctly.
+- Browser Back behavior does not unexpectedly exit the app.
+- Video/audio media detection is prioritized.
+- Advertisements and unrelated page resources are filtered out of the download list.
+- YouTube and Instagram extraction work through the retained extraction technology where supported.
+- Direct downloads work.
+- Torrent and magnet downloads work.
+- Pause/resume and retry work.
+- Link refresh works where a fresh source can be obtained.
+- Background downloads survive application process death.
+- Search uses real providers.
+- Settings retain their original functionality.
+- Ad blocking uses the native filtering architecture and safe filter updates.
+- Bookmarks and history work.
+- Feeds and subtitles work.
+- Storage operations work.
+- No important feature has been silently removed.
+- No core button is decorative or nonfunctional.
+- No critical test is knowingly failing.
+- APK variants contain the required native libraries.
+- The application installs and launches successfully.
+
+FINAL INSTRUCTION
+
+Build UDM as a complete, high-quality Android download manager based on the supplied Maglev 1.5 source repository.
+
+Treat the supplied screenshots as the visual specification.
+
+Treat the Maglev dev branch as the technical source of truth.
+
+Treat the UDM-specific browser and download interaction requirements in this prompt as additional product requirements.
+
+Preserve the existing source architecture and all available functionality.
+
+Do not simplify the project.
+
+Do not generate a small sample application.
+
+Do not stop after generating UI screens.
+
+Do not return only a plan or a few example components.
+
+Inspect, implement, test, optimize, build, and verify the complete application.
+
+The final result must be a fully functional UDM application with a closely reproduced Maglev interface, the requested UDM browser experience, and the original Maglev download technology and feature set.

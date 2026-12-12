@@ -1,0 +1,1046 @@
+SUPPLEMENTARY MASTER PROMPT — MAGLEV SOURCE-CODE TECHNOLOGY, ENGINE ARCHITECTURE & PERFORMANCE REQUIREMENTS
+
+PROJECT IDENTITY
+
+Application name: UDM
+
+Reference project: "nova7x3z9awarrior-byte/Maglev"
+
+Required source branch: "dev"
+
+Reference version: "1.5"
+
+This document supplements the previously provided complete UDM development specification. It does not replace, simplify, or override the UI, feature, browser, download-management, interaction, or gesture requirements already defined in that specification.
+
+Your task is to reproduce the underlying technical architecture and capabilities of Maglev while implementing the UDM-specific interface and behaviour described in the previous prompt.
+
+The objective is not to create a visually similar demonstration or a lightweight imitation. The objective is to build a complete, production-grade application using the same underlying technology choices and equivalent native-engine architecture.
+
+---
+
+1. NON-NEGOTIABLE TECHNOLOGY REQUIREMENT
+
+Use the same core technologies and architectural approach as the Maglev reference project.
+
+Do not casually replace its engines with alternative libraries.
+
+Do not replace Rust with JavaScript for performance-critical downloading, torrent processing, filtering, or networking.
+
+Do not replace native Android WebView integration with a basic React Native browser component.
+
+Do not replace native background execution with JavaScript timers.
+
+Do not implement important functionality using mock data, placeholder methods, simulated progress, or demonstration-only interfaces.
+
+Before implementing anything, inspect the actual Maglev source code and its dependency lockfiles. Verify each technology's actual usage, not just whether it appears in package.json or Cargo.toml.
+
+If a reference component cannot be reused directly, implement an equivalent component using the same technology and architecture.
+
+1.1 Main application framework
+
+Use:
+
+- React Native 0.88.1
+- Expo SDK 58
+- TypeScript
+- Expo Router
+- Hermes JavaScript engine
+- React Native New Architecture, where supported by the reference configuration
+
+The main application should use React Native for the interface, navigation, application state, and interaction layer.
+
+Use TypeScript throughout the application.
+
+Do not introduce a separate web-based application inside a WebView to reproduce the main interface.
+
+1.2 Navigation architecture
+
+Use Expo Router for application navigation.
+
+Implement the four primary bottom-navigation destinations in this exact order:
+
+1. Transfers
+2. Search
+3. Browser
+4. Settings
+
+Preserve the UDM-specific browser tab interface described in the previous prompt.
+
+The browser's open-tab panel must be accessible from the left-side tab control, rather than introducing a fifth bottom-navigation destination.
+
+Navigation state must survive ordinary screen transitions. Switching between tabs must not unnecessarily destroy browser sessions, active downloads, or important screen state.
+
+Use appropriate navigation lifecycle handling and preserve the back-button behaviour defined in the previous UDM specification.
+
+1.3 UI rendering and animation
+
+Use:
+
+- React Native Reanimated 4
+- React Native Worklets
+- Shopify FlashList
+- Native-driven animations where applicable
+
+FlashList should be used for large or frequently updated collections, especially:
+
+- Active downloads
+- Completed downloads
+- Download queues
+- Search results
+- Browser tab collections
+- Detected media
+- Torrent files and peers
+- Settings lists
+- History and bookmarks
+
+Do not render hundreds or thousands of items using an inefficient nested ScrollView structure.
+
+Use stable item keys, memoized row components, controlled state updates, and virtualization.
+
+Reanimated should handle appropriate UI animations without putting expensive work on the JavaScript thread.
+
+Do not animate every component unnecessarily. Prioritize responsiveness and smooth scrolling.
+
+---
+
+2. NATIVE ANDROID ARCHITECTURE
+
+Maglev uses a hybrid architecture involving React Native, Kotlin, JNI, and Rust.
+
+Preserve this architectural separation.
+
+The application should have these layers:
+
+Layer A — React Native / TypeScript
+
+Responsible for:
+
+- User interface
+- Navigation
+- Application state
+- User preferences
+- Browser controls
+- Download controls
+- Search interfaces
+- Settings screens
+- User interaction
+- Displaying engine events and progress
+
+Layer B — Kotlin Android native modules
+
+Responsible for:
+
+- Android WebView integration
+- Android services
+- Background execution
+- Notifications
+- Android storage access
+- Native file operations
+- System permissions
+- Native media and browser integration
+- Android-specific lifecycle management
+
+Layer C — Rust core engine
+
+Responsible for performance-critical operations such as:
+
+- HTTP downloads
+- Concurrent download processing
+- Download scheduling
+- Network operations
+- Torrent operations
+- Ad-filtering engine
+- Stream processing
+- Segment processing
+- High-performance file operations where implemented by the reference architecture
+
+Layer D — JNI / native communication
+
+Use the same JNI-based communication approach as the reference project wherever required.
+
+The communication architecture must support:
+
+- Starting operations
+- Pausing operations
+- Resuming operations
+- Cancelling operations
+- Querying operation status
+- Receiving progress updates
+- Receiving errors
+- Receiving completion events
+- Restoring persistent operations
+
+Do not send excessively frequent progress events to React Native.
+
+Use controlled event batching and throttling while maintaining accurate download progress.
+
+All native operations must handle lifecycle changes and errors safely.
+
+---
+
+3. RUST ENGINE — CRITICAL REQUIREMENT
+
+Use Rust for the core performance-sensitive engine.
+
+Reference source directory:
+
+"native/maglev-core/"
+
+Reference manifest:
+
+"native/maglev-core/Cargo.toml"
+
+Inspect the actual Rust modules before implementation.
+
+Preserve the existing Rust architecture and equivalent functionality.
+
+Do not rewrite performance-critical Rust modules in TypeScript merely to make implementation easier.
+
+3.1 Async runtime
+
+Use Tokio as the asynchronous runtime.
+
+Use asynchronous execution for:
+
+- Network requests
+- Download operations
+- Concurrent tasks
+- Torrent operations
+- Stream processing
+- Background engine work
+
+Use proper cancellation and task lifecycle management.
+
+Avoid blocking the Tokio runtime with long-running synchronous operations.
+
+3.2 HTTP networking
+
+Preserve the reference project's reqwest-based networking approach.
+
+The HTTP engine must support:
+
+- HTTP and HTTPS
+- HTTP redirects
+- Range requests
+- Partial downloads
+- Multiple download connections where supported
+- Resume using Range requests
+- Server capability detection
+- Connection failures
+- Retry policies
+- Timeouts
+- Request headers
+- Cookies where required
+- Authentication headers
+- Response metadata
+- Content length detection
+- Streaming response bodies
+
+Do not assume that every server supports resumable downloads or multipart downloading.
+
+Check server capabilities before enabling those features.
+
+3.3 Download engine
+
+Use the reference Rust HTTP download engine architecture, including the existing "http_dl" implementation.
+
+The engine must support:
+
+- Multiple simultaneous downloads
+- Multiple connections per download where supported
+- Pause and resume
+- Restart
+- Cancellation
+- Download priorities
+- Queue management
+- Persistent download state
+- Retry after temporary failures
+- Speed limiting
+- Download scheduling
+- Network restrictions
+- Progress tracking
+- File integrity checks where applicable
+- Correct temporary-file management
+- Recovery after process termination
+
+Preserve accurate progress and transfer state.
+
+Never display fake progress.
+
+A download must only be marked completed after the engine confirms that the file has been successfully written and finalized.
+
+3.4 Torrent engine
+
+Use the same Rust torrent engine technology as Maglev.
+
+Reference dependency:
+
+"librqbit 9.1.0"
+
+Inspect the existing integration and preserve its actual capabilities.
+
+Required functionality includes:
+
+- Magnet links
+- .torrent files
+- Torrent metadata
+- Trackers
+- DHT
+- Peer connections
+- Piece selection
+- File selection
+- Download priorities
+- Seeding
+- Pause and resume
+- Torrent removal
+- Torrent statistics
+- Download speed
+- Upload speed
+- Peer count
+- Progress
+- Streaming where supported
+
+Do not create a fake torrent interface around ordinary HTTP downloads.
+
+Torrent operations must use the actual torrent engine.
+
+3.5 Rust optimization
+
+Configure Rust release builds appropriately.
+
+Inspect the original Cargo profiles before changing them.
+
+Evaluate:
+
+- Release optimization level
+- Link-time optimization
+- Code generation units
+- Symbol stripping
+- Panic strategy
+- Native ABI compatibility
+- Binary size
+- Runtime performance
+
+Do not blindly apply aggressive settings that break JNI, native dependencies, or runtime stability.
+
+---
+
+4. VIDEO EXTRACTION ENGINE
+
+Preserve Maglev's video-site extraction architecture.
+
+Reference dependency:
+
+"yt-dlp-android 0.18.1"
+
+Inspect its actual integration and the Kotlin/native files responsible for video extraction.
+
+Do not replace this with a basic URL downloader.
+
+The application must resolve supported media links from services such as:
+
+- YouTube
+- YouTube Shorts
+- Instagram
+- Instagram Reels
+- X
+- Other supported video platforms
+
+The exact list of supported services must be determined by the actual extractor implementation and its supported extractors.
+
+Required behaviour:
+
+1. User opens a supported website or pastes a video URL.
+2. The application identifies the page or URL.
+3. The extraction engine resolves available media formats.
+4. It identifies video-only, audio-only, and combined formats where available.
+5. It retrieves quality, codec, container, bitrate, and size information where available.
+6. It presents selectable download options.
+7. It passes the selected media stream to the appropriate download engine.
+8. The transfer is managed by the normal UDM download manager.
+9. The download can be paused, resumed, restarted, cancelled, and removed.
+
+Preserve authentication and cookie handling where supported and permitted.
+
+Do not claim that a website is supported unless the actual extractor can resolve its media.
+
+Handle expired media URLs and extraction failures properly.
+
+Respect applicable copyright, privacy, and platform restrictions.
+
+---
+
+5. BROWSER ENGINE — KOTLIN AND ANDROID WEBVIEW
+
+The browser must use native Android WebView integration.
+
+Reference implementation areas include:
+
+"modules/maglev-engine/android/src/main/java/com/maglev/engine/browser/"
+
+Important reference components include:
+
+- "MaglevBrowserView.kt"
+- "Blocklist.kt"
+- Browser filtering and cosmetic-filter components
+- Page-scanning components
+- Video-site integration
+
+Inspect the complete implementation and preserve the existing WebView configuration and native functionality.
+
+Do not build a simplified browser using a standard React Native WebView wrapper if that would remove reference functionality.
+
+5.1 Browser functionality
+
+Implement:
+
+- Address bar
+- Search-or-enter-address behaviour
+- URL navigation
+- Back navigation
+- Forward navigation
+- Reload
+- Stop loading
+- Page progress
+- Page title
+- Favicon
+- Bookmark management
+- Browser history
+- Multiple tabs
+- Private browsing
+- Cookie management
+- Download detection
+- Media detection
+- Page context menu
+- Link context menu
+- Long-press actions
+- File upload handling
+- Permission handling
+- External-link handling
+- Popup management
+- Redirect handling
+- Error pages
+- Desktop-site mode where supported
+
+Preserve browser sessions correctly when switching between application tabs.
+
+5.2 Browser tab management
+
+The UDM browser must use the left-side tab drawer described in the previous prompt.
+
+The drawer must support:
+
+- Displaying all open tabs
+- Switching tabs
+- Creating a new tab
+- Closing a tab
+- Closing other tabs
+- Closing all tabs where appropriate
+- Private tabs
+- Tab count
+- Tab thumbnails where supported
+- Tab title
+- Tab favicon
+- Current-tab indication
+
+Gestures:
+
+- Tap a tab to switch to it.
+- Long-press a tab to reveal tab-management actions.
+- Swipe a tab away to close it if supported by the established UI design.
+- Use the left-side tab button to open and close the drawer.
+- Android Back should first close an open drawer or menu before navigating away.
+
+Use proper lifecycle management so that background tabs do not consume unnecessary CPU, memory, or network resources.
+
+Do not destroy a tab simply because the user changes the active tab.
+
+---
+
+6. ADVANCED AD AND TRACKER BLOCKING ENGINE
+
+Ad blocking is a core feature, not an optional visual setting.
+
+Use the same Rust-based adblock architecture as Maglev.
+
+Reference Rust source:
+
+"native/maglev-core/src/filters/"
+
+Reference Android source:
+
+"modules/maglev-engine/android/src/main/java/com/maglev/engine/browser/"
+
+Inspect the actual filter engine, parser, network interception logic, filter catalogue, cosmetic scripts, and WebView integration.
+
+Do not implement ad blocking using only a hardcoded list of domains.
+
+6.1 Filter technologies
+
+Preserve the reference project's actual support for the following filter sources and mechanisms where implemented:
+
+- EasyList
+- EasyPrivacy
+- uBlock Origin filter lists
+- HaGeZi Pro
+- StevenBlack hosts
+- Network request filtering
+- Cosmetic filtering
+- Element hiding
+- Procedural filtering
+- Scriptlet support
+- Popup and redirect protection
+
+The actual supported syntax must be determined by the Rust engine and its integration.
+
+Do not claim full uBlock Origin compatibility unless every required feature is actually implemented.
+
+6.2 Blocking targets
+
+The browser should attempt to block:
+
+- Banner advertisements
+- Video-page advertisements
+- Advertising network requests
+- Third-party tracking requests
+- Analytics trackers
+- Tracking pixels
+- Malicious advertising domains
+- Known pop-under advertising
+- Unwanted popup windows
+- Redirect-based advertising
+- Common sponsored overlays
+- Known advertising scripts
+- Known tracking scripts
+- Cookie-consent nuisance elements where supported by cosmetic filters
+
+Do not indiscriminately block ordinary video, audio, images, scripts, or website functionality.
+
+6.3 Media detection must remain separate
+
+This is extremely important for UDM.
+
+The browser must not mistake advertising media for user-requested downloadable content.
+
+Prioritize genuine:
+
+- Video files
+- Audio files
+- HLS streams
+- DASH streams
+- User-requested media
+- Supported social-media video extraction results
+
+Avoid presenting:
+
+- Advertising videos
+- Tracking pixels
+- Banner images
+- Tiny promotional assets
+- Analytics requests
+- Common advertisement scripts
+- Unrelated background media
+
+Use a combination of:
+
+- MIME type
+- Response headers
+- File extension
+- URL patterns
+- Resource size
+- Media metadata
+- Page context
+- Ad-filtering decisions
+- Extractor information
+
+Use conservative detection rules so legitimate user media is not accidentally hidden.
+
+6.4 Ad-blocking statistics
+
+Where supported, expose:
+
+- Total blocked requests
+- Blocked domains
+- Tracker count
+- Active filter lists
+- Last filter update
+- Filtering status
+
+Provide a way to disable filtering for an individual website.
+
+Persist the user's site-specific preferences.
+
+---
+
+7. MEDIA STREAMING — HLS AND DASH
+
+Preserve the reference streaming architecture.
+
+Inspect the Rust modules responsible for HLS and DASH processing.
+
+Use the existing parsing and cryptographic dependencies where they are actually used.
+
+Reference technologies include:
+
+- HLS M3U8 parsing
+- DASH MPD parsing
+- AES-128
+- CBC mode
+- "roxmltree"
+
+Implement the functionality supported by the reference engine:
+
+- M3U8 playlist parsing
+- Master playlist handling
+- Variant selection
+- Segment processing
+- DASH MPD parsing
+- Representation selection
+- Segment URL resolution
+- AES-128 HLS decryption where supported
+- Segment downloading
+- Segment ordering
+- Stream reconstruction where implemented
+- Error handling
+- Interrupted-transfer recovery
+
+Do not simply download an M3U8 or MPD manifest and rename it to MP4.
+
+Preserve segment order, timestamps, and the actual media format.
+
+---
+
+8. SEARCH AND CONTENT DISCOVERY
+
+Preserve Maglev's search architecture.
+
+Inspect the actual search providers, source registry, request handling, parsing, and result-normalization logic.
+
+The application must support the reference project's available search sources.
+
+The reference project has a multi-source search experience, including a six-source search interface in the supplied UI.
+
+Do not hardcode six sources if the actual configuration supports a different number.
+
+Implement:
+
+- Multiple search sources
+- Parallel searches where appropriate
+- Search cancellation
+- Search history
+- Search filters
+- Result deduplication
+- Source attribution
+- Pagination where supported
+- Result details
+- Download actions
+- Error isolation between providers
+
+One failed search provider must not crash the entire search operation.
+
+---
+
+9. BACKGROUND SERVICES AND ANDROID INTEGRATION
+
+Preserve the Android-specific background execution architecture.
+
+Inspect the Kotlin service and WorkManager integration.
+
+Use native Android facilities for:
+
+- Background download execution
+- Persistent jobs
+- Retry handling
+- Notifications
+- Foreground-service requirements
+- Battery restrictions
+- Network-state awareness
+- Download restoration
+- Process lifecycle management
+
+Do not depend on a JavaScript interval to keep downloads running.
+
+Handle Android background restrictions correctly.
+
+Provide appropriate user guidance when battery optimization or background restrictions may interrupt transfers.
+
+---
+
+10. STORAGE AND FILE MANAGEMENT
+
+Preserve Android Storage Access Framework integration.
+
+Use native Android storage APIs and the existing storage architecture.
+
+Implement:
+
+- Folder selection
+- Download destination selection
+- Persistent folder permissions where supported
+- File creation
+- File renaming
+- File moving
+- File deletion
+- File sharing
+- Open with
+- File metadata
+- File properties
+- Media scanning
+- Duplicate detection where supported
+
+Do not assume unrestricted access to shared storage on modern Android versions.
+
+Use the correct permission model for the Android version.
+
+The UDM download interface must display detected video and audio files according to the previous UI specification.
+
+---
+
+11. DOWNLOAD STATE, PERSISTENCE AND RELIABILITY
+
+All download operations must have a persistent state model.
+
+At minimum, distinguish:
+
+- Queued
+- Preparing
+- Connecting
+- Downloading
+- Pausing
+- Paused
+- Resuming
+- Retrying
+- Completed
+- Failed
+- Cancelled
+
+Persist enough information to recover downloads after:
+
+- App closure
+- Process termination
+- Device restart
+- Network interruption
+- Temporary server failure
+
+Recovery must not corrupt an existing partial file.
+
+When resuming, verify the remote resource and range support before continuing.
+
+Do not silently restart a large download from zero when a safe resume is possible.
+
+Use a reliable state-transition model so that conflicting operations cannot occur simultaneously.
+
+---
+
+12. PERFORMANCE AND OPTIMIZATION — NO COMPROMISE
+
+The final application must be optimized for real Android hardware, not just a high-end development emulator.
+
+Target device for practical testing:
+
+Infinix Hot 50i, 6 GB RAM.
+
+The architecture must remain scalable to other supported Android devices.
+
+12.1 React Native optimization
+
+Implement:
+
+- FlashList virtualization
+- Stable component keys
+- Memoized list rows
+- Minimal React re-renders
+- Efficient state subscriptions
+- Reanimated for suitable animations
+- Controlled event frequency
+- Efficient image loading
+- Proper cleanup of listeners
+- No unnecessary polling
+- No large synchronous JavaScript operations
+
+12.2 Rust optimization
+
+Use:
+
+- Async task management
+- Efficient streaming
+- Controlled concurrency
+- Bounded channels
+- Appropriate buffering
+- Efficient memory ownership
+- Cancellation-safe tasks
+- Avoidance of unnecessary data copies
+
+Do not allocate unbounded memory for large downloads.
+
+12.3 Browser optimization
+
+Use:
+
+- Efficient WebView lifecycle handling
+- Appropriate cache management
+- Background-tab throttling
+- Resource cleanup
+- Controlled page scanning
+- Efficient filtering
+- Limited JavaScript injection
+- Safe handling of popup windows
+- Prevention of unnecessary WebView recreation
+
+Do not sacrifice browser functionality for performance.
+
+12.4 Download optimization
+
+Use:
+
+- Efficient file streaming
+- Appropriate connection counts
+- Adaptive concurrency where appropriate
+- Bounded buffers
+- Correct Range request handling
+- Efficient progress events
+- Controlled retry policies
+- Disk I/O management
+
+Do not use excessive parallel connections that damage server compatibility or device performance.
+
+12.5 Memory management
+
+The application must avoid:
+
+- Retaining closed browser tabs unnecessarily
+- Keeping completed transfer objects in memory indefinitely
+- Loading all media files into memory
+- Duplicating large buffers
+- Unbounded event queues
+- Leaking native WebView instances
+- Unreleased JNI references
+- Unmanaged background tasks
+
+---
+
+13. DEPENDENCY AND VERSION CONTROL
+
+Use the reference project's actual dependency versions as the baseline.
+
+Inspect:
+
+- package.json
+- package-lock.json
+- Cargo.toml
+- Cargo.lock
+- Android Gradle configuration
+- Expo configuration
+- Kotlin configuration
+- NDK configuration
+- CI workflows
+
+Do not update major versions randomly.
+
+Do not downgrade dependencies just to make compilation easier.
+
+Do not mix incompatible React Native, Expo, Android Gradle Plugin, Kotlin, NDK, or Rust configurations.
+
+If a dependency must be updated:
+
+1. Identify the reason.
+2. Verify compatibility.
+3. Check native module compatibility.
+4. Update lockfiles.
+5. Run relevant tests.
+6. Build all required Android ABIs.
+7. Verify runtime behaviour.
+
+Do not leave deprecated or incompatible dependencies without investigating their consequences.
+
+---
+
+14. ANDROID NATIVE BUILD REQUIREMENTS
+
+Preserve the reference native-module build architecture.
+
+Build the Rust native libraries for all required Android ABIs supported by the project:
+
+- arm64-v8a
+- armeabi-v7a
+- x86_64
+
+Use the correct Android NDK and Rust target toolchains.
+
+Ensure that the compiled native libraries are packaged in the correct Android JNI library locations.
+
+Generate the Android project through the correct Expo prebuild process when required by the reference architecture.
+
+The build must include the actual Rust and Kotlin native implementations.
+
+A JavaScript-only APK with missing native libraries is NOT an acceptable build.
+
+Verify:
+
+- APK installation
+- Native library loading
+- JNI registration
+- WebView module initialization
+- Rust engine initialization
+- Download engine startup
+- Torrent engine startup
+- Video extraction initialization
+- Background service initialization
+
+---
+
+15. TESTING REQUIREMENTS
+
+Do not treat successful compilation as proof that the application works.
+
+Use the reference project's actual test infrastructure where available.
+
+Inspect and run:
+
+- TypeScript checks
+- JavaScript tests
+- Rust unit tests
+- Native Android tests
+- Browser tests
+- Download-engine tests
+- Torrent tests
+- Filtering tests
+- Storage tests
+- Persistence tests
+- Android emulator tests
+- Relevant state-machine or contract tests
+
+Test the following real-world scenarios:
+
+1. Start, pause and resume a large HTTP download.
+2. Interrupt the network and recover.
+3. Restart the application with an incomplete download.
+4. Download a supported YouTube video.
+5. Download a supported Instagram video.
+6. Open multiple browser tabs.
+7. Switch between tabs without losing their state.
+8. Close tabs using the supported gestures.
+9. Block known advertising and tracking requests.
+10. Verify that legitimate video and audio are still detected.
+11. Open HLS media.
+12. Handle DASH media where supported.
+13. Add a torrent using a magnet link.
+14. Pause and resume a torrent.
+15. Restore download state after process termination.
+16. Use Android storage permissions correctly.
+17. Verify that browser and transfer screens scroll smoothly.
+18. Verify that background transfers behave correctly.
+
+Record failures and fix them instead of hiding or ignoring them.
+
+---
+
+16. SOURCE-CODE VERIFICATION RULES
+
+This section is mandatory.
+
+Do not base the implementation on the README alone.
+
+Inspect the actual source code.
+
+For each important technology, document:
+
+- Exact dependency name
+- Version from the lockfile
+- Source file or directory
+- Main classes, modules, or functions
+- What it actually does
+- How it is called
+- Which other modules depend on it
+- How data enters and leaves the component
+- What must be preserved during the UDM implementation
+
+Distinguish between:
+
+A. Technology declared as a dependency.
+
+B. Technology imported and used in source code.
+
+C. Technology actually connected to a working feature.
+
+D. Technology whose full functionality has been verified through tests or runtime behaviour.
+
+Never claim category D based only on finding a dependency declaration.
+
+If a source file or function cannot be inspected, explicitly mark it as unverified.
+
+Do not invent class names, API methods, capabilities, or source paths.
+
+---
+
+17. PRESERVE MAGLEV'S ENGINE; APPLY UDM'S PRODUCT DESIGN
+
+The reference application's underlying technology is the technical foundation.
+
+The UDM-specific design and interaction requirements are defined in the previous master prompt.
+
+Follow these rules:
+
+- Keep the same core technology stack.
+- Preserve the Rust download and torrent engines.
+- Preserve the native Kotlin browser architecture.
+- Preserve the ad-filtering engine.
+- Preserve the video extraction integration.
+- Preserve the background execution architecture.
+- Preserve the streaming architecture.
+- Preserve the storage architecture.
+- Preserve the actual supported feature set.
+- Apply the UDM branding.
+- Apply the UDM browser tab drawer design.
+- Apply the UDM media-detection behaviour.
+- Apply the UDM download controls and context menus.
+- Apply the UDM-specific three-dot menu requirements.
+- Preserve the four bottom tabs and their specified order.
+- Follow the supplied screenshots for visual dimensions, colours, typography, spacing, icons and layout.
+
+Do not redesign the interface using your own assumptions.
+
+Do not remove a reference feature simply because it is difficult to implement.
+
+Do not replace a working engine with a less capable alternative.
+
+---
+
+18. FINAL ACCEPTANCE CRITERIA
+
+The project is complete only when all of the following conditions are satisfied:
+
+1. The application uses the required Maglev-based technology architecture.
+2. The real Rust engine is integrated.
+3. The native Kotlin modules are integrated.
+4. The browser uses the native Android WebView architecture.
+5. The ad-filtering engine is functional.
+6. The video extraction integration is functional for supported platforms.
+7. The torrent engine is functional.
+8. HTTP downloads support reliable pause and resume.
+9. HLS/DASH functionality is preserved where supported.
+10. Background transfers work correctly.
+11. Storage operations work correctly.
+12. The UDM UI follows the supplied screenshots and previous prompt.
+13. Browser tab management follows the UDM-specific left-side drawer design.
+14. Media detection prioritizes genuine video and audio rather than advertising resources.
+15. The application remains responsive under heavy transfer activity.
+16. Native libraries are packaged for the required Android architectures.
+17. Relevant automated tests pass.
+18. A real APK is built and installed successfully.
+19. Critical functionality is verified through actual tests, not screenshots or mock demonstrations.
+20. No major functionality has been silently removed.
+
+FINAL INSTRUCTION
+
+Treat the Maglev "dev" branch, version 1.5, as the technical reference.
+
+Treat the previous UDM master prompt as the product, UI, feature, and interaction specification.
+
+These two documents must be implemented together.
+
+The goal is a complete UDM application with Maglev's underlying technical capabilities and performance-oriented architecture, while retaining the exact UDM-specific interface and behaviour requested by the user.
+
+Do not provide a superficial prototype. Do not stop after creating screens. Do not claim completion until the real native engines, application features, tests, and Android build have been addressed.
+
+Before implementation, produce a source-code architecture report listing the actual files and modules you inspected. Then implement the application in clearly defined stages, continuously building and testing the project.

@@ -1,0 +1,738 @@
+PROJECT: Rebuild Downloader-UDM to Match Maglev v1.5 — Full UI, Native Architecture, Download Engine and Feature Parity
+
+1. Reference project and exact version
+
+Reference repository:
+https://github.com/Kaos599/Maglev
+
+Exact reference release:
+Maglev v1.5
+
+Reference commit:
+"da40fdb453de22cf9ff07d23c3575a6a271d510b"
+
+User's reference repository:
+https://github.com/nova7x3z9awarrior-byte/Maglev
+
+Target application:
+https://github.com/nova7x3z9awarrior-byte/Downloader-UDM
+
+The target is to transform Downloader-UDM into a complete Maglev v1.5-equivalent application.
+
+The reference must be the actual v1.5 source at the exact commit above. Do not use the README as a feature specification. Inspect the implementation, source files, components, dependencies, native modules, Rust engine, Kotlin bridge, UI structure, settings, tests and build configuration.
+
+Do not assume that the current default branch of the user's Maglev fork is v1.5. Verify the exact source revision before implementation.
+
+2. Mandatory first phase: complete source inspection
+
+Before changing Downloader-UDM, perform a structured source-code audit of both projects.
+
+Inspect the Maglev v1.5 repository, including:
+
+- All app routes and navigation layouts.
+- All major screens and reusable UI components.
+- Theme, typography, spacing, colors, icons and animations.
+- Transfer cards, transfer details, menus, sheets and dialogs.
+- Browser screens, WebView integration and browser-native code.
+- Search, feeds, statistics and settings modules.
+- All TypeScript interfaces and settings types.
+- The complete native bridge API and serialization mapping.
+- Kotlin native module, engine host, services, receivers and workers.
+- Rust core modules, engine lifecycle, scheduler, download engines and JNI boundary.
+- Cargo dependencies, vendored libraries and build scripts.
+- Android manifests, permissions, storage integration and notification behavior.
+- Unit tests, contract tests, integration tests and CI workflows.
+
+Inspect Downloader-UDM in the same way.
+
+Create a source-to-source feature map showing:
+
+1. Feature implemented in Maglev v1.5.
+2. Exact source files responsible for it.
+3. Native or JavaScript implementation.
+4. Data flow and API contracts.
+5. Corresponding UDM implementation, if one exists.
+6. Missing or incomplete UDM behavior.
+7. Required implementation and tests.
+
+Do not start implementation until the feature map and migration plan are complete.
+
+Do not copy code blindly. Respect the reference project's license and attribution requirements. Reproduce its functionality and visual behavior through a properly licensed implementation or clean-room port.
+
+3. Required technology architecture
+
+The target must adopt the architecture and technologies used by Maglev v1.5 wherever applicable.
+
+Application layer
+
+- React Native.
+- TypeScript.
+- Expo.
+- Expo Router.
+- React Native Reanimated or the exact animation approach used by the reference.
+- FlashList for large, frequently updating lists.
+- Native Android integration through Expo Modules.
+- Typed interfaces for every native operation and event.
+
+Android native layer
+
+- Kotlin.
+- Android SDK.
+- Android WebView.
+- Android foreground services.
+- WorkManager where appropriate.
+- Android SAF and DocumentFile.
+- Android notifications and notification actions.
+- Android network and battery monitoring.
+- Media3 for media inspection and muxing.
+
+Download and torrent core
+
+- Rust.
+- Tokio asynchronous runtime.
+- JNI integration.
+- "librqbit" using the reference's compatible version and patches.
+- "reqwest" with Rustls for HTTP requests.
+- Serde and serde_json for the native data contract.
+- Rust "adblock" for request and cosmetic filtering.
+- "roxmltree" for DASH manifest parsing.
+- AES/CBC dependencies for supported HLS encryption.
+- The same release optimization strategy as the reference where appropriate.
+
+Do not replace the Rust engine with a Kotlin-only implementation or a JavaScript simulation.
+
+Do not create fake download progress or simulated torrent functionality.
+
+The JavaScript mock engine may be used for development and web previews only. A production Android build must use the real native engine.
+
+4. UI: reproduce Maglev v1.5 accurately
+
+The UI must be treated as a core requirement, not a later cosmetic improvement.
+
+Study the actual v1.5 screen implementations and reproduce their visual behavior:
+
+- Same navigation structure.
+- Same screen hierarchy.
+- Same visual density and spacing.
+- Same typography and font treatment.
+- Same dark/light theme behavior where available.
+- Same color system and accent treatment.
+- Same icon style.
+- Same transfer card design.
+- Same progress bars and telemetry layout.
+- Same menus, bottom sheets and dialogs.
+- Same tab navigation and selected-state animations.
+- Same loading, empty, error and completion states.
+- Same touch behavior, swipe actions and haptic feedback where implemented.
+- Same responsive behavior and safe-area handling.
+
+Reproduce the actual reference layouts rather than creating a new generic downloader interface.
+
+Important UI areas:
+
+Transfers screen
+
+- Live download and upload speed.
+- Active transfers and completed transfers.
+- Unified torrent, direct-link, video and debrid items.
+- Progress, ETA, downloaded size and transfer status.
+- Filters and sorting.
+- Transfer details.
+- Swipe actions.
+- Bulk selection and bulk actions.
+- Add-download floating action button and add menu.
+- Empty states and error banners.
+- Low-storage and network-governance warnings.
+
+Search screen
+
+- Search provider interface.
+- Search result cards.
+- Provider status and error states.
+- Filtering and duplicate handling.
+- Add-to-transfer workflow.
+- Search settings and source management.
+
+Browser
+
+- Browser tab management.
+- Address/search bar.
+- Navigation controls.
+- History and bookmarks where supported.
+- Page scanning.
+- Media discovery.
+- Video-first download discovery.
+- Download handoff.
+- Popup protection.
+- Browser settings and text-size controls where supported.
+
+Feeds
+
+- Feed management.
+- Feed refresh and synchronization.
+- New-item indicators.
+- Feed-based download automation.
+- Scheduling and filtering.
+
+Statistics
+
+- Download and upload statistics.
+- Historical activity.
+- Session metrics.
+- Transfer totals.
+- Source and traffic breakdowns where implemented.
+
+Settings
+
+Reproduce the actual v1.5 grouping, controls, defaults, descriptions, interactions and persistence.
+
+Do not create decorative settings that do not change actual engine behavior.
+
+5. Rust torrent engine
+
+Implement a real native BitTorrent engine based on the Maglev v1.5 architecture.
+
+Required behavior:
+
+- Magnet URI handling.
+- Torrent file handling.
+- Metadata resolution.
+- Infohash validation.
+- Peer discovery.
+- DHT.
+- Tracker announcements.
+- Local peer discovery where supported.
+- UPnP where supported.
+- Peer connection management.
+- Peer encryption policies.
+- Download and upload limits.
+- Active download and seed limits.
+- Per-torrent connection limits.
+- Per-torrent speed limits.
+- File-level priorities.
+- Sequential download mode.
+- Seeding.
+- Ratio-based stopping.
+- Time-based seeding limits.
+- Tracker inspection and editing.
+- Torrent export where supported.
+- Torrent health checks.
+- File verification and recheck.
+- Existing-file detection.
+- File takeover and recovery.
+- Storage-full and storage-unavailable handling.
+- Torrent state persistence across process death and device restart.
+- Accurate live telemetry.
+
+Use the reference scheduler architecture. Queue management must be centralized and deterministic.
+
+Do not allow newly added transfers to bypass the configured active-download limit.
+
+Pause All must prevent new transfers from starting until the global pause is lifted.
+
+Network, VPN, battery, charging and schedule rules must be enforced consistently for new transfers, resumed transfers, recovery and background workers.
+
+6. Native HTTP download engine
+
+Replace the fragile UDM HTTP implementation with a reliable native download manager.
+
+Required behavior:
+
+- Direct URL downloads.
+- HTTP and HTTPS.
+- Correct server capability probing.
+- Range-request support detection.
+- Multipart downloads when supported.
+- Single-stream fallback.
+- Persistent pause/resume.
+- Retry and recovery.
+- Per-download speed limits.
+- Global speed limits.
+- Queue scheduling.
+- Download prioritization.
+- Accurate file naming.
+- Content-Disposition handling.
+- MIME and file-type detection.
+- Storage admission checks.
+- Correct finalization and atomic file replacement.
+- Download cancellation.
+- Redownload and relink behavior.
+- Notifications and background execution.
+
+Critical correctness requirements:
+
+1. Never accept an HTTP 200 response as a valid partial-range response when the requested range requires HTTP 206.
+2. Validate Content-Range start, end and total length.
+3. Verify that every chunk reaches its expected final offset.
+4. Use Long-safe arithmetic. Never convert large file offsets to Int before validating bounds.
+5. Store and validate ETag or Last-Modified when resuming, so stale partial data is not mixed with a changed remote file.
+6. Do not mark a transfer complete until the final file exists, has the expected size where known, and has been successfully finalized.
+7. Check every rename or move operation and report failure accurately.
+8. Cancel old HTTP calls before restarting or recreating partial files.
+9. Prevent two workers from writing to the same transfer simultaneously.
+10. Clean up transfer state and cancellation maps after terminal states.
+11. Implement bounded retries with backoff.
+12. Persist sufficient state to recover after process death.
+
+Do not silently report successful downloads when file finalization or storage copying fails.
+
+7. HLS and DASH
+
+Implement actual media downloading, not merely manifest detection.
+
+HLS
+
+- Master playlists.
+- Variant selection.
+- Media playlists.
+- Segment downloading.
+- AES-128 decryption.
+- Initialization sections.
+- Byte-range segments.
+- Discontinuities.
+- Appropriate playlist refresh behavior for supported live streams.
+- Resume and partial-file recovery.
+- Accurate progress and error reporting.
+
+DASH
+
+- MPD parsing.
+- Periods and representations.
+- BaseURL resolution.
+- SegmentTemplate.
+- SegmentList.
+- SegmentTimeline.
+- Initialization segments.
+- Video/audio representation selection.
+- Segment download and reconstruction.
+- Proper handling of unsupported or protected streams.
+
+Do not save an MPD manifest as if it were the completed video.
+
+8. Video-site extraction
+
+Use the Android yt-dlp integration present in the reference architecture.
+
+Implement the supported v1.5 video-site workflow:
+
+- URL inspection.
+- Site recognition.
+- Video metadata.
+- Available formats.
+- Video quality selection.
+- Audio-only selection.
+- Separate audio/video stream handling.
+- Playlist support.
+- Batch downloads.
+- Subtitle discovery and download.
+- Supported image/photo extraction.
+- Download queue integration.
+- Retry and error reporting.
+- Appropriate cookies and authentication handoff where supported.
+
+Do not claim that a website is supported unless the extractor actually works.
+
+Do not promise DRM-protected content extraction.
+
+Keep extractor updates and compatibility handling maintainable.
+
+9. Media processing
+
+Implement the reference Media3-based media workflow.
+
+- Inspect media tracks.
+- Identify separate audio and video streams.
+- Mux compatible streams into a final MP4.
+- Preserve quality without unnecessary transcoding.
+- Handle cancellation.
+- Handle partial and failed muxing.
+- Clean up temporary files.
+- Report accurate final status.
+
+Do not perform unnecessary transcoding that increases CPU load, battery use or file size.
+
+10. Browser and media discovery
+
+Build the browser using the reference's Android WebView/native architecture.
+
+Required behavior:
+
+- Tab lifecycle management.
+- WebView resource management.
+- Browser navigation.
+- Page scanning.
+- Media URL discovery.
+- Video and audio classification.
+- Media download handoff.
+- Browser history and tab state.
+- Popup rules.
+- Browser hardening.
+- Download detection.
+- Supported sign-in and cookie handoff.
+- Proper cleanup when tabs are closed.
+
+Avoid unbounded WebView retention. Implement a deliberate memory policy.
+
+Do not block legitimate login, payment or navigation popups indiscriminately.
+
+Do not use expensive DOM scans repeatedly without throttling and lifecycle controls.
+
+11. Ad-blocking engine
+
+Use the Rust "adblock" implementation and reference filter architecture.
+
+Required:
+
+- Filter list catalog.
+- Filter list download/update.
+- Enable/disable individual lists.
+- Runtime rule updates.
+- Network request filtering.
+- Cosmetic filtering.
+- Exception rules.
+- Domain-specific behavior.
+- Persistent settings.
+- Correct rule ownership and removal.
+
+A list toggle must immediately and correctly affect the active engine.
+
+Do not accumulate obsolete rules in memory after a filter list is disabled or replaced.
+
+12. Debrid integration
+
+Inspect the exact Maglev v1.5 provider implementations and reproduce their supported workflows.
+
+Implement each provider that is genuinely supported in the reference:
+
+- Account verification.
+- Authentication and credential storage.
+- Add magnet or supported job.
+- Job status polling.
+- Cache availability.
+- File selection.
+- Download link retrieval.
+- Transfer handoff.
+- Completed-job handling.
+- Error and retry behavior.
+- Removal policies.
+
+Do not expose an incomplete provider as a fully functional option.
+
+Do not store credentials in plaintext. Use Android Keystore-backed protection and safe recovery behavior.
+
+13. Storage and file management
+
+Implement:
+
+- SAF folder selection.
+- Persistent URI permissions.
+- Correct destination handling.
+- File relocation.
+- Type-based folders.
+- Custom folder names.
+- Free-space checks.
+- File health checks.
+- Existing-file detection.
+- Recovery after interrupted moves.
+- File sharing and opening.
+- Gallery visibility controls.
+- Correct cleanup of temporary files.
+
+Do not create duplicate copies of every completed download unless the user explicitly requests a copy.
+
+A transfer must not show Completed if its required destination operation failed.
+
+Use atomic operations wherever possible.
+
+14. Network, battery and scheduling governance
+
+Implement the reference governance model:
+
+- Wi-Fi-only downloads.
+- Optional SSID whitelist where supported.
+- Charging-only downloads.
+- Battery cutoff threshold.
+- VPN-only policy.
+- Network validation and captive-portal handling.
+- Mobile-data seeding policy.
+- SOCKS5/SOCKS5h proxy support where supported.
+- Bandwidth limits.
+- Active download and seed limits.
+- Schedule windows.
+- Resume-after-restart.
+- Auto-retry.
+- Completion policies.
+- Per-transfer overrides such as Resume Anyway where supported.
+
+Every setting must have a real implementation path and tests.
+
+15. Other v1.5 features
+
+Inspect and reproduce all other implemented features in the reference source, including:
+
+- Search providers and search settings.
+- Feed subscriptions and automation.
+- Statistics.
+- Subtitle search and management.
+- Quick Share and shared-link processing.
+- Supported sign-in and cookie flows.
+- File takeover and recovery.
+- Backup and restore.
+- Notifications and notification actions.
+- Auto-update and release handling.
+- Theme preferences.
+- Accessibility behavior.
+- Haptics and motion preferences.
+- About, diagnostics and supported debug facilities.
+
+The feature map must include every feature found in the reference source. Do not omit features simply because they are not listed in this prompt.
+
+16. Fix all previously identified UDM defects
+
+The existing UDM code audit found serious defects. They must be addressed as part of this migration.
+
+HTTP
+
+- Incorrect acceptance of HTTP 200 for partial ranges.
+- Missing Content-Range validation.
+- Incomplete chunks potentially marked complete.
+- Long-to-Int overflow risk.
+- Weak resume identity validation.
+- Ignored final rename failure.
+- Restart/cancellation races.
+- Missing retry/backoff.
+- Missing browser cookie handoff.
+
+Queue and governance
+
+- New transfers bypassing concurrency limits.
+- No reliable central queue scheduler.
+- Pause All not preventing newly added transfers.
+- Network and battery policies bypassed by some resume paths.
+- Inconsistent background-worker policy enforcement.
+- Inert VPN and schedule settings.
+
+HLS/DASH and extraction
+
+- Incomplete HLS feature coverage.
+- DASH manifests treated as ordinary files.
+- No complete DASH segment engine.
+- Limited static HTML extraction.
+- Missing dynamic site extraction and authentication support.
+
+Torrent and debrid
+
+- Torrent parsing without a complete real P2P engine.
+- Incomplete debrid job lifecycle.
+- Missing real file-selection and download handoff.
+- Inert seeding controls.
+
+Browser and ad blocking
+
+- Excessive WebView retention.
+- Potentially expensive DOM scans.
+- Cookie/session mismatch between browser and downloader.
+- Incomplete filter-list runtime behavior.
+- Popup handling that can interfere with legitimate websites.
+- Incognito cookies not properly isolated.
+
+Storage and database
+
+- Destructive Room migration fallback.
+- Duplicate storage copies.
+- Silent SAF failures.
+- Weak final-file verification.
+- Backup/Keystore restoration mismatch risk.
+
+Performance
+
+- Excessive full-list database updates.
+- UI recomposition caused by frequent progress events.
+- Unnecessary notification rebuilds.
+- Excessive simultaneous network connections.
+- Memory pressure from browser tabs.
+- Inefficient scrolling and list rendering.
+
+Do not merely hide these problems in the UI. Fix the underlying causes.
+
+17. Performance requirements
+
+The result must aim for Maglev v1.5-level responsiveness and stability.
+
+Prioritize:
+
+- Smooth scrolling.
+- Low frame drops.
+- Fast screen transitions.
+- Efficient list virtualization.
+- Minimal React re-renders.
+- Efficient native event delivery.
+- Bounded memory usage.
+- Controlled network concurrency.
+- Efficient disk writes.
+- Efficient database updates.
+- Background execution without unnecessary wakeups.
+- Low idle CPU usage.
+- Low battery consumption.
+
+Use aggregated telemetry and throttled UI updates rather than emitting and rendering every low-level progress change.
+
+Do not run blocking file, network or database work on the Android main thread.
+
+Do not introduce unnecessary animations. Follow the reference's motion behavior and accessibility settings.
+
+18. Device and APK constraints
+
+The target must run reliably on Android devices with 6 GB RAM, including the Infinix Hot 50i test device.
+
+Requirements:
+
+- Keep minimum SDK compatible with the reference unless there is a technical reason to change it.
+- Build for the supported Android ABIs.
+- Verify native library packaging.
+- Verify 16 KB ELF page alignment where required.
+- Optimize release builds.
+- Avoid bundling development-only code in production.
+- Avoid unnecessary native dependencies.
+- Use proper R8/ProGuard rules.
+- Preserve all required JNI and native symbols.
+- Keep APK size controlled without removing real functionality.
+
+Do not sacrifice stability or functionality merely to reduce APK size.
+
+19. Testing requirements
+
+Create real tests for:
+
+- HTTP range correctness.
+- Partial downloads.
+- Resume after process death.
+- Changed ETag/Last-Modified.
+- Chunk boundary validation.
+- Large files.
+- Queue concurrency.
+- Pause All.
+- Governance rules.
+- Torrent metadata and file priorities.
+- Torrent recovery.
+- Seeding limits.
+- HLS parsing and reconstruction.
+- DASH parsing and reconstruction.
+- Video extraction.
+- Media muxing.
+- Browser media detection.
+- Cookie handoff.
+- Ad-block filter activation and removal.
+- Debrid job lifecycle.
+- SAF destination failures.
+- Database migration.
+- File relocation and recovery.
+- Notification actions.
+- UI navigation and state handling.
+
+CI must fail when required tests fail.
+
+Do not use "continue-on-error" to conceal failures in required test or build steps.
+
+Add native Rust tests, Kotlin tests, TypeScript tests and Android integration tests where appropriate.
+
+20. Migration strategy
+
+Do not try to rewrite the entire project in one uncontrolled commit.
+
+Use these stages:
+
+Stage 1 — Baseline
+
+- Record the current UDM commit.
+- Inspect its complete source.
+- Produce a feature comparison.
+- Document existing behavior and data formats.
+- Verify the current build.
+- Preserve a rollback point.
+
+Stage 2 — Architecture
+
+- Introduce the React Native/Expo app structure.
+- Introduce the Kotlin Expo native module.
+- Introduce the Rust core and JNI boundary.
+- Define typed contracts.
+- Verify a minimal real native-engine initialization.
+
+Stage 3 — Core transfers
+
+- Implement the Rust HTTP engine.
+- Implement the real torrent engine.
+- Implement queue scheduling.
+- Implement persistence and recovery.
+- Implement network governance.
+
+Stage 4 — UI parity
+
+- Reproduce the Maglev v1.5 screens and components.
+- Connect each screen to real engine data.
+- Implement the complete navigation and interaction flows.
+
+Stage 5 — Browser and media
+
+- Implement WebView browser integration.
+- Implement media discovery.
+- Implement yt-dlp extraction.
+- Implement HLS/DASH.
+- Implement Media3 muxing.
+- Implement subtitles.
+
+Stage 6 — Remaining features
+
+- Ad blocking.
+- Debrid.
+- Feeds.
+- Statistics.
+- Quick Share.
+- Backup.
+- Notifications.
+- Settings and automation.
+
+Stage 7 — Optimization and validation
+
+- Profile memory and CPU.
+- Fix scrolling and frame drops.
+- Validate background behavior.
+- Run all automated tests.
+- Build debug APK.
+- Build signed release APK when release credentials are available.
+- Verify APK installation and native libraries.
+
+21. Strict implementation rules
+
+- Do not replace real functionality with mock data.
+- Do not leave buttons that do nothing.
+- Do not expose settings that are not implemented.
+- Do not silently ignore errors.
+- Do not break existing user data during migration.
+- Do not remove a feature without documenting why.
+- Do not redesign the UI away from Maglev v1.5.
+- Do not downgrade the engine architecture to a simple Kotlin downloader.
+- Do not claim a feature is complete until its actual workflow has been tested.
+- Do not claim performance parity without profiling.
+- Do not claim all tests pass unless the actual test reports confirm it.
+
+If a feature cannot be implemented due to a dependency, API restriction or licensing issue, document the exact limitation and provide the closest legitimate implementation.
+
+22. Required final report
+
+At the end, provide:
+
+1. Complete Maglev v1.5 feature inventory.
+2. UDM before/after feature matrix.
+3. Architecture and dependency changes.
+4. Files created, modified and removed.
+5. Features fully implemented.
+6. Features partially implemented and why.
+7. Bugs fixed.
+8. Performance measurements.
+9. Test results.
+10. Build logs and APK artifact link.
+11. Known limitations.
+
+The goal is a genuine Maglev v1.5-equivalent Downloader-UDM application: same overall interface, equivalent feature set, comparable native architecture, and carefully measured performance—not a superficial visual clone.

@@ -1,0 +1,816 @@
+DOWNLOADER UDM — COMPLETE FILTER SUBSCRIPTION SYSTEM & ADVANCED BROWSER PROTECTION UPGRADE
+
+PROJECT OBJECTIVE
+
+Upgrade the existing Downloader UDM Android application's browser protection and filter subscription system into a comprehensive, reliable, high-performance content-blocking system.
+
+The existing application already contains an AdBlockEngine, browser integration, filter-list management, site-specific rules, custom CSS filtering, popup protection, redirect protection, and media detection.
+
+Do not create a second browser, a second AdBlockEngine, a duplicate filter manager, or a separate media detection system.
+
+Inspect and upgrade the existing implementation.
+
+The final system must support a large categorized collection of filter subscriptions, custom filter URLs, regional filters, advanced filtering syntax, automatic updates, accurate statistics, and efficient runtime rule matching.
+
+The application must remain a native Kotlin Android project.
+
+---
+
+1. EXISTING TECHNOLOGY AND ARCHITECTURE
+
+Continue using the project's existing technologies and architecture:
+
+- Kotlin
+- Android SDK
+- Jetpack Compose
+- Android WebView
+- Room Database
+- DataStore
+- Kotlin Coroutines
+- Existing Gradle configuration
+- Existing browser and downloader architecture
+
+Do not migrate the project to React Native, Flutter, Expo, Rust, or another framework.
+
+Do not unnecessarily replace working modules.
+
+First inspect the existing source code and understand the current database schema, repositories, ViewModels, browser implementation, settings architecture, and AdBlockEngine.
+
+Then implement the upgrade inside the existing architecture.
+
+---
+
+2. COMPLETE FILTER SUBSCRIPTION CATEGORIES
+
+Implement a proper categorized filter subscription manager.
+
+The filter-list screen must support these categories.
+
+A. Built-in
+
+Include the following subscriptions, subject to verification of their official maintained sources:
+
+1. EasyList
+2. uBlock Origin filters
+3. EasyPrivacy
+4. uBlock Origin privacy
+5. uBlock Origin badware
+6. uBlock Origin unbreak
+7. uBlock Origin quick fixes
+8. HaGeZi Pro trackers and telemetry
+9. App-specific compatibility and browser fixes
+10. StevenBlack hosts
+11. uBlock filters Experimental
+
+The application-specific fixes subscription must contain only rules maintained for this application. Do not misrepresent it as an external subscription.
+
+B. Ads
+
+Provide:
+
+1. AdGuard – Ads
+2. AdGuard – Mobile Ads
+
+These subscriptions should block advertising requests, advertising scripts, banners, and other supported advertising resources.
+
+C. Privacy
+
+Provide:
+
+1. AdGuard/uBlock Origin URL Tracking Protection
+2. Block Outsider Intrusion into LAN
+
+Support tracking parameter removal or blocking where technically safe.
+
+LAN protection must not unnecessarily break legitimate local network access, router interfaces, casting, or user-authorized local services.
+
+D. Malware
+
+Provide:
+
+1. Online Malicious URL Blocklist
+2. Phishing URL Blocklist
+
+Support malicious-domain and phishing-domain protection.
+
+Use reliable maintained sources. Avoid treating every blocked URL as confirmed malware.
+
+E. Annoyances
+
+Provide the following subscriptions:
+
+1. AdGuard – Cookie Notices
+2. uBlock filters – Cookie Notices
+3. EasyList – Cookie Notices
+4. AdGuard – Social Widgets
+5. EasyList – Social Widgets
+6. Fanboy – Anti-Facebook
+7. AdGuard – Popup Overlays
+8. AdGuard – Mobile App Banners
+9. AdGuard – Other Annoyances
+10. AdGuard – Widgets
+11. EasyList – Other Annoyances
+12. EasyList – Chat Widgets
+13. EasyList – AI Widgets
+14. EasyList – Newsletter Notices
+15. EasyList – Notifications
+16. uBlock filters – Annoyances
+
+These lists must be independently configurable.
+
+Do not combine all annoyance rules into one hardcoded list.
+
+F. Multipurpose
+
+Provide:
+
+1. Dan Pollock's hosts file
+2. Peter Lowe's Ad and tracking server list
+
+Support hosts-file format as well as supported ABP-compatible syntax.
+
+G. Regions
+
+Implement a regional filter-list directory.
+
+The screenshot shows 37 regional lists. Build a scalable directory that can accommodate at least 37 regional subscriptions, with additional regions supported later.
+
+Do not invent regional list URLs.
+
+Research and verify maintained regional sources. Each entry must contain:
+
+- Display name
+- Region/country
+- Official source URL
+- Description
+- Supported format
+- Last updated time
+- Number of parsed rules
+- Enabled/disabled state
+- Update status
+
+Users must be able to expand the Regions category and browse available regional subscriptions.
+
+Provide a Show/Hide control or an equivalent expandable category interface.
+
+Allow users to enable multiple regional lists.
+
+Avoid enabling every regional list automatically. Let users choose the relevant lists.
+
+---
+
+3. FILTER LIST USER INTERFACE
+
+Upgrade the existing filter-list screen.
+
+The interface should be a clean, compact, dark-themed, categorized subscription manager.
+
+Follow the existing application's visual design system.
+
+Do not redesign the entire application.
+
+Each filter-list item must show:
+
+- List name
+- Short description
+- Rule count
+- Last updated information
+- Enable/disable switch
+
+Each category should be visually separated:
+
+- Built-in
+- Ads
+- Privacy
+- Malware
+- Annoyances
+- Multipurpose
+- Regions
+
+Provide:
+
+- Expand/collapse functionality where appropriate
+- Individual subscription toggles
+- Add custom filter-list address
+- Update now
+- Last successful update status
+- Download/update progress
+- Failure status
+- Retry functionality
+
+The interface must remain smooth when displaying dozens of filter lists.
+
+Do not put all list data into one expensive recomposing screen.
+
+Use LazyColumn or another appropriate efficient Compose implementation.
+
+Avoid unnecessary nested scrolling, expensive modifiers, repeated database reads, and excessive state updates.
+
+---
+
+4. CUSTOM FILTER LIST ADDRESSES
+
+Implement an Add List Address feature.
+
+Users must be able to enter a custom filter subscription URL.
+
+Validate:
+
+- URL format
+- HTTP/HTTPS support
+- Download response
+- Supported file format
+- Rule parsing
+- Duplicate subscriptions
+- Invalid or empty lists
+
+Support standard text-based filter subscriptions.
+
+A custom list must display:
+
+- User-defined or detected name
+- URL
+- Rule count
+- Last updated time
+- Enabled/disabled status
+
+Provide options to:
+
+- Enable
+- Disable
+- Update
+- Remove
+- View list information
+
+Do not execute downloaded content as application code.
+
+Use safe network handling and reasonable download-size limits.
+
+---
+
+5. ADVANCED FILTER RULE PARSER
+
+Upgrade the existing AdBlockEngine parser.
+
+The current implementation supports only a limited subset of filter syntax.
+
+Implement a structured parser and compiler supporting the standard ABP/uBlock-compatible syntax that can be safely and accurately implemented.
+
+Support:
+
+Network filtering
+
+- ||domain^
+- Basic URL patterns
+- Wildcards
+- Separators
+- Anchors
+- Exceptions using @@
+- Resource-type options
+- Third-party rules
+- First-party rules where supported
+- Domain-specific rules
+- Important rules
+- Badfilter handling
+- Case-sensitive matching where specified
+- Supported redirect-resource rules
+
+Resource types
+
+Support applicable types:
+
+- Script
+- Image
+- Stylesheet
+- Object
+- XMLHttpRequest
+- Subdocument
+- Font
+- Media
+- WebSocket where observable
+- Other supported request types
+
+Do not claim support for request metadata that Android WebView does not expose.
+
+Use the best available information from WebResourceRequest and the existing browser architecture.
+
+Domain restrictions
+
+Support:
+
+- $domain=
+- Positive domain restrictions
+- Negative domain restrictions
+- First-party and third-party conditions
+
+Use a proper Public Suffix List implementation for registrable-domain calculations.
+
+Do not determine the registrable domain by simply comparing the final two hostname labels.
+
+Exceptions
+
+Correctly apply exception rules.
+
+An allowed request must not be blocked merely because another enabled list contains a matching blocking rule.
+
+Respect important-rule precedence according to the supported syntax.
+
+Unsupported syntax
+
+Do not silently misinterpret unsupported directives.
+
+Track unsupported rules and report their count.
+
+Keep the engine extensible so additional syntax can be implemented later.
+
+Do not falsely claim complete uBlock Origin compatibility unless it has been properly implemented and tested.
+
+---
+
+6. RULE OWNERSHIP AND FILTER LIST LIFECYCLE
+
+This is a critical requirement.
+
+Every imported rule must retain its originating subscription ID.
+
+Implement proper ownership of rules.
+
+When a list is:
+
+- Enabled
+- Disabled
+- Updated
+- Removed
+- Replaced
+
+Only rules belonging to that subscription should be affected.
+
+Do not append new rules indefinitely to old in-memory collections.
+
+Do not leave disabled-list rules active.
+
+Implement a reliable compilation process:
+
+1. Download or load enabled subscriptions.
+2. Parse their rules.
+3. Validate the parsed result.
+4. Associate rules with their source subscription.
+5. Compile a new complete rule snapshot.
+6. Atomically publish the new snapshot.
+7. Retain the previous valid snapshot if compilation or downloading fails.
+
+The runtime engine must never operate with a partially constructed rule collection.
+
+Toggling a subscription must update the active runtime engine correctly.
+
+Fix the existing filter-list toggle implementation so that database changes and active engine changes remain synchronized.
+
+---
+
+7. FILTER SUBSCRIPTION UPDATE SYSTEM
+
+Implement a complete subscription updater.
+
+It must support:
+
+- Update all enabled subscriptions
+- Update an individual subscription
+- Update now
+- Automatic background updates
+- Last successful update timestamp
+- Last attempted update timestamp
+- HTTP response validation
+- ETag support where available
+- Last-Modified support where available
+- Conditional requests
+- Retry with backoff
+- Download timeout
+- Safe cancellation
+- Update failure reporting
+
+Use WorkManager for scheduled background updates if appropriate for the existing project.
+
+Do not download all lists repeatedly when their content has not changed.
+
+Do not block the UI thread during downloading, parsing, or compilation.
+
+When an update fails, keep the last valid downloaded and compiled rules.
+
+Do not erase working subscriptions because an update server is temporarily unavailable.
+
+Avoid downloading multiple copies of the same source.
+
+---
+
+8. REGIONAL FILTER MANAGEMENT
+
+Create a proper regional subscription directory.
+
+It must be scalable and maintainable.
+
+Support:
+
+- Region grouping
+- Search by country or region
+- Individual enable/disable
+- Rule count
+- Last updated time
+- Source attribution
+- Subscription validation
+
+Do not assume all regional lists are compatible with every other list.
+
+Detect duplicate subscriptions and avoid downloading identical sources multiple times.
+
+Allow multiple regional lists to be enabled together.
+
+Regional subscriptions must integrate with the same central AdBlockEngine.
+
+Do not create a separate regional blocking engine.
+
+---
+
+9. COSMETIC FILTERING
+
+Upgrade existing CSS cosmetic filtering.
+
+Support applicable syntax:
+
+- Basic generic selectors
+- Domain-specific selectors
+- Negative domain restrictions
+- Cosmetic exceptions
+- Supported procedural selectors
+- Element hiding
+- Safe CSS injection
+- Per-site cosmetic filtering
+
+Improve injection timing.
+
+Use document-start injection where supported by the Android WebView implementation.
+
+Where document-start support is unavailable, implement the safest practical fallback.
+
+Avoid repeatedly injecting the same CSS.
+
+Use efficient DOM observers.
+
+Avoid expensive continuous scanning of the entire DOM.
+
+Do not hide legitimate page content accidentally.
+
+Make cosmetic filtering independently configurable per website.
+
+---
+
+10. POPUP AND POP-UNDER PROTECTION
+
+Upgrade the existing popup system.
+
+Implement:
+
+- Popup blocking
+- Pop-under protection
+- Unwanted new-window protection
+- Script-triggered popup detection
+- Suspicious redirect detection
+- User-initiated popup allowance
+- Per-site popup permissions
+
+Implement BLOCK, ASK, and ALLOW policies correctly.
+
+The ASK policy must genuinely ask the user instead of behaving like BLOCK.
+
+Preserve legitimate:
+
+- Login windows
+- OAuth authentication
+- Payment windows
+- User-initiated links
+- Essential website dialogs
+
+Fix WebChromeClient.onCreateWindow and WebViewTransport handling.
+
+Avoid leaking temporary WebView instances.
+
+Do not blindly block every new window.
+
+---
+
+11. REDIRECT PROTECTION
+
+Redirect protection must work independently from popup protection.
+
+Fix the existing condition where disabling popup blocking can unintentionally prevent redirect protection from operating.
+
+Detect suspicious redirects without blocking legitimate navigation.
+
+Respect per-site permissions and exceptions.
+
+---
+
+12. WEBSITE-SPECIFIC PROTECTION
+
+Preserve and improve existing per-site settings.
+
+Users must be able to configure protection independently for a website.
+
+Support:
+
+- Ad blocking
+- Tracker blocking
+- Cosmetic filtering
+- Popup blocking
+- Redirect protection
+- Cookie and annoyance filtering where applicable
+- Trusted-site exceptions
+
+Persist these preferences across application restarts.
+
+Fix the existing empty refreshSiteRulesCache() implementation.
+
+Fix the incomplete site-rule restoration logic.
+
+Ensure site-specific rules are correctly loaded and applied when opening a browser tab.
+
+---
+
+13. MEDIA DETECTION COMPATIBILITY
+
+The existing application already has MediaSniffer and VideoExtractorEngine.
+
+Preserve and integrate these components.
+
+Do not create a second media sniffer.
+
+Ad filtering must not accidentally prevent legitimate video playback or media detection.
+
+Pay particular attention to:
+
+- HLS manifests
+- DASH manifests
+- Media segments
+- Video files
+- Audio streams
+- Legitimate CDN requests
+- Media-related scripts
+
+Do not classify every large media request as an advertisement.
+
+Ensure blocked advertising requests do not appear as downloadable media results.
+
+Maintain the existing downloader functionality.
+
+---
+
+14. PRIVACY AND SECURITY
+
+Implement safe subscription handling.
+
+Requirements:
+
+- HTTPS preferred
+- Validate remote response content
+- Prevent malformed rule files from crashing the engine
+- Limit excessive file sizes
+- Prevent unsafe local file access
+- Avoid executing subscription content
+- Protect against malicious regular expressions
+- Avoid ReDoS-prone matching
+- Use safe caching
+- Handle invalid domains correctly
+
+Do not allow custom subscription content to execute arbitrary application code.
+
+---
+
+15. BLOCKING STATISTICS
+
+Improve the existing statistics system.
+
+Track:
+
+- Ads blocked
+- Trackers blocked
+- Malware/phishing domains blocked
+- Annoyances blocked
+- Popup attempts blocked
+- Redirects blocked
+- Requests allowed by exceptions
+- Rules matched by subscription
+
+Statistics should be accurate and efficiently updated.
+
+Do not write to Room for every individual network request.
+
+Batch or aggregate updates.
+
+Avoid causing unnecessary Compose recompositions.
+
+Provide a way to reset statistics if the existing settings architecture supports it.
+
+---
+
+16. PERFORMANCE AND MEMORY OPTIMIZATION
+
+Performance is a major requirement.
+
+The application must remain responsive when many subscriptions are enabled.
+
+Implement:
+
+- Efficient compiled rule structures
+- Immutable runtime snapshots
+- Efficient hostname lookup
+- Optimized URL matching
+- Regex caching where appropriate
+- Deduplication of equivalent rules
+- Background parsing
+- Background subscription downloads
+- Bounded memory usage
+- Efficient caching
+- Batched statistics updates
+
+Avoid:
+
+- Parsing rules on every request
+- Rebuilding the engine for every individual rule
+- Repeatedly scanning every rule
+- Blocking the main thread
+- Excessive JavaScript injection
+- Unbounded DOM observers
+- Repeated database queries
+- Expensive UI recomposition
+
+The filter-list screen must scroll smoothly even with dozens of subscriptions.
+
+Also inspect and improve performance in the broader Settings screen, not just the filter-list screen.
+
+Measure before and after where possible.
+
+Do not claim an FPS improvement without actual measurement.
+
+---
+
+17. DATABASE AND MIGRATION SAFETY
+
+Preserve existing application data.
+
+Do not delete or recreate the existing Room database.
+
+Implement non-destructive migrations.
+
+Preserve:
+
+- Existing subscriptions
+- Existing enabled states
+- Custom filter addresses
+- Per-site settings
+- Browser history
+- Bookmarks
+- Browser tabs
+- Downloads
+- Existing statistics where applicable
+
+If the database schema needs changes, implement proper migrations and test them.
+
+Do not silently reset user preferences.
+
+---
+
+18. AUTOMATED TESTING
+
+Add or update tests for:
+
+Parser
+
+- Basic domain rules
+- Wildcards
+- Exceptions
+- Resource types
+- Third-party rules
+- Domain restrictions
+- Cosmetic selectors
+- Invalid syntax
+- Unsupported syntax
+
+Subscription lifecycle
+
+- Enable list
+- Disable list
+- Update list
+- Remove list
+- Failed download
+- Invalid subscription
+- Duplicate source
+- Recovery to previous valid rules
+
+Matching engine
+
+- Advertising domains
+- Tracking domains
+- Malware domains
+- Exceptions
+- First-party and third-party requests
+- Site-specific overrides
+
+Browser protection
+
+- Popup BLOCK
+- Popup ASK
+- Popup ALLOW
+- Redirect protection
+- Legitimate login flows
+- Cosmetic filtering
+
+Media compatibility
+
+- HLS
+- DASH
+- Media segments
+- Legitimate CDN traffic
+- Advertising requests
+
+Persistence
+
+- Application restart
+- Subscription state restoration
+- Custom URL restoration
+- Site-rule restoration
+- Database migration
+
+---
+
+19. IMPLEMENTATION REQUIREMENTS
+
+Do not stop after creating a plan or describing the changes.
+
+Inspect the actual source files.
+
+Implement the changes.
+
+Use the existing classes and architecture wherever possible.
+
+Do not create duplicate engines or duplicate settings.
+
+Do not remove existing subscriptions without a verified replacement and a migration strategy.
+
+Do not invent official source URLs.
+
+Verify every subscription source before adding it.
+
+If a source is unavailable, incompatible, or no longer maintained, report that clearly and select a verified maintained alternative only when appropriate.
+
+Do not show fake rule counts or fake update timestamps.
+
+Do not claim a subscription is successfully updated unless the download and parsing have actually succeeded.
+
+---
+
+20. ACCEPTANCE CRITERIA
+
+The implementation is complete only when:
+
+1. The filter-list screen contains all required categories.
+2. The built-in subscriptions are properly represented.
+3. Ads, Privacy, Malware, Annoyances, Multipurpose, and Regions are supported.
+4. The regional directory can accommodate at least 37 lists.
+5. Custom filter URLs work.
+6. Every subscription can be enabled and disabled independently.
+7. Disabling a list removes its rules from the active engine.
+8. Updating a list replaces its old rules safely.
+9. Failed updates retain the last valid rules.
+10. Advanced supported ABP/uBlock syntax works correctly.
+11. Unsupported syntax is reported honestly.
+12. Cosmetic filtering works without excessive page slowdown.
+13. Popup and redirect protection work independently.
+14. Legitimate media detection and downloading remain functional.
+15. Existing database records and application features are preserved.
+16. The filter-list screen and Settings screen remain smooth.
+17. Automated tests pass.
+18. The Android project compiles successfully.
+
+---
+
+21. FINAL IMPLEMENTATION REPORT
+
+After completing the implementation, provide:
+
+- Files inspected
+- Files modified
+- New classes or components introduced
+- Existing components upgraded
+- Categories and subscriptions implemented
+- Verified subscription source URLs
+- Lists unavailable or incompatible
+- Parser capabilities implemented
+- Unsupported syntax
+- Database migrations
+- Automated test results
+- Build results
+- Performance observations
+- Remaining limitations
+
+Do not report unfinished work as completed.
+
+The priority is a reliable, maintainable, comprehensive filter subscription manager integrated into the existing Downloader UDM browser, with accurate rule matching, safe updates, broad category coverage, and excellent performance.

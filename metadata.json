@@ -1,0 +1,6 @@
+{
+  "name": "UDM",
+  "description": "Universal Download Manager with built-in ad-blocking browser, multi-source search, media extractor, torrent parser, and background transfers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

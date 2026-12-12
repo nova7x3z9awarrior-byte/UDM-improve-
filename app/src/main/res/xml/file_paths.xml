@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="udm_downloads" path="downloads/" />
+    <files-path name="udm_files_root" path="." />
+    <external-files-path name="ext_downloads" path="Download/" />
+    <external-path name="public_downloads" path="Download/" />
+    <cache-path name="udm_cache" path="." />
+</paths>

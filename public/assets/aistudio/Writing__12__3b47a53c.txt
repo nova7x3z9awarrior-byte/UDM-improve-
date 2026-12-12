@@ -1,0 +1,963 @@
+PROJECT: Downloader-UDM — Native Kotlin Engine Reliability, Full-App FPS Optimization and Performance Upgrade
+
+1. Project objective
+
+You are working on the existing Android application:
+
+Repository:
+https://github.com/nova7x3z9awarrior-byte/Downloader-UDM
+
+Your task is to inspect, repair, optimize and improve the existing Downloader-UDM application using its current technology stack.
+
+This is NOT a request to migrate the application to React Native, Expo or Rust.
+
+Mandatory environment constraints
+
+This workspace supports:
+
+- Kotlin
+- Android SDK
+- Jetpack Compose
+- Gradle
+- AndroidX
+- Room
+- WorkManager
+- OkHttp
+- Android native APIs
+
+It does not provide a complete React Native/Expo toolchain, Cargo/Rust build pipeline, or native Rust/JNI compilation environment.
+
+Therefore:
+
+- Keep the existing Kotlin application architecture.
+- Keep Jetpack Compose for the UI.
+- Use native Android APIs and existing compatible dependencies.
+- Do not introduce React Native, Expo, Rust, Tokio or librqbit.
+- Do not create fake Rust-engine integrations or placeholder native bridges.
+- Do not waste time attempting unsupported toolchain migrations.
+
+Implement the strongest reliable native Kotlin solution possible within this environment.
+
+The priority is a fast, stable, fully functional Downloader-UDM application.
+
+---
+
+2. Mandatory first phase: inspect the existing source code
+
+Before modifying anything, inspect the actual project source.
+
+Do not rely on the README as a substitute for source-code inspection.
+
+Inspect:
+
+- Gradle configuration.
+- Android SDK configuration.
+- Kotlin version and dependencies.
+- AndroidManifest.xml.
+- Application entry point.
+- All Jetpack Compose screens.
+- Navigation architecture.
+- ViewModels.
+- Repositories.
+- Room entities, DAOs and migrations.
+- HTTP download implementation.
+- Download queue and scheduling logic.
+- WorkManager workers.
+- Foreground services.
+- HLS implementation.
+- DASH implementation.
+- Video extraction implementation.
+- Browser and WebView implementation.
+- Cookie and session handling.
+- Ad-blocking implementation.
+- Storage and SAF implementation.
+- Settings persistence.
+- Notifications.
+- File management.
+- Backup and restore.
+- Tests and GitHub Actions workflows.
+
+Produce an internal source audit
+
+For every major module, identify:
+
+1. Existing implementation.
+2. Actual execution flow.
+3. Bugs and incomplete behavior.
+4. Performance problems.
+5. Dependencies and compatibility requirements.
+6. Required modifications.
+7. Tests needed to verify the modifications.
+
+Do not assume that a feature works merely because its button or setting exists.
+
+Trace the actual code path from the UI to the underlying implementation.
+
+Before making changes, establish a baseline build and preserve the existing user data formats.
+
+---
+
+3. Critical priority: full-application FPS optimization
+
+This is one of the most important requirements.
+
+The application currently experiences frame drops and stuttering, particularly in the Settings section.
+
+Do not optimize only Settings. Investigate and improve rendering performance throughout the entire application.
+
+The objective is to make the application feel consistently smooth during normal usage, scrolling, navigation, downloads and background activity.
+
+Target a stable 60 FPS on supported 60 Hz devices, while allowing higher refresh rates when the device and Android system support them.
+
+Do not claim that a target has been achieved without measurements.
+
+3.1 Investigate the actual causes of frame drops
+
+Inspect the complete UI rendering pipeline.
+
+Investigate:
+
+- Excessive Jetpack Compose recompositions.
+- Unnecessary state reads.
+- Large composables.
+- Expensive derived calculations during composition.
+- Unstable parameters and unstable collections.
+- Unnecessary object allocation.
+- Expensive list-item rendering.
+- Missing stable keys in lazy lists.
+- Excessive nested scrolling containers.
+- Repeated database observations.
+- Frequent StateFlow emissions.
+- Main-thread disk operations.
+- Main-thread JSON parsing.
+- Synchronous preference access.
+- Expensive image loading or decoding.
+- Excessive animations.
+- Repeated formatting of download speeds and file sizes.
+- Expensive sorting and filtering during recomposition.
+- Repeated navigation-state reconstruction.
+- Excessive notification updates.
+- WebView memory pressure.
+- Large retained objects and unnecessary references.
+- Background tasks competing with UI rendering.
+
+Do not randomly add optimization annotations. Identify the actual bottleneck first.
+
+3.2 Settings screen: highest-priority FPS investigation
+
+The Settings section currently experiences noticeable frame drops during scrolling.
+
+Investigate this screen in detail.
+
+Check:
+
+- Number of composables rendered at once.
+- Nested Column and verticalScroll usage.
+- Repeated settings data construction.
+- Recomposition of unrelated settings groups.
+- Expensive icons and graphics.
+- Animated switches and transitions.
+- Repeated preference reads.
+- StateFlow or LiveData observers.
+- Large settings descriptions.
+- Conditional sections being rebuilt unnecessarily.
+- Click listeners and callbacks recreated during composition.
+- Heavy ViewModel calculations.
+- Main-thread database or preference operations.
+
+Required improvements
+
+1. Use LazyColumn or another appropriate lazy layout when the screen contains many settings.
+2. Add stable keys to repeated settings items.
+3. Split large settings screens into small independent composables.
+4. Keep unrelated settings groups from recomposing when one setting changes.
+5. Use immutable UI models where appropriate.
+6. Use derivedStateOf for genuinely derived UI state.
+7. Use remember and rememberSaveable only where appropriate.
+8. Use stable callbacks and avoid unnecessary allocations.
+9. Avoid loading large resources during composition.
+10. Move expensive work to background dispatchers.
+11. Avoid nested vertical scrolling when a single lazy scrolling container is sufficient.
+12. Remove unnecessary animation work.
+13. Preserve existing functionality, settings and appearance.
+
+Scrolling must remain smooth while toggling settings, expanding sections and navigating.
+
+Do not solve frame drops by removing settings or making the screen visually empty.
+
+3.3 Optimize every other screen
+
+Apply the same investigation to:
+
+- Home screen.
+- Downloads screen.
+- Active transfers.
+- Completed downloads.
+- Browser.
+- Browser tabs.
+- Search.
+- Video detection results.
+- Download details.
+- Settings.
+- File manager.
+- Private or protected sections, if present.
+- Dialogs and bottom sheets.
+- Any other screen in the project.
+
+For large transfer lists:
+
+- Use LazyColumn.
+- Use stable item keys.
+- Avoid rendering unnecessary items.
+- Avoid rebuilding the entire list for one progress update.
+- Keep item state isolated.
+- Avoid expensive sorting inside every recomposition.
+- Preserve scroll position during updates.
+
+3.4 Download progress and UI update optimization
+
+The existing project has frequent database and UI updates.
+
+Investigate the approximately 300 ms update behavior and determine whether it causes excessive work.
+
+Implement an efficient update strategy:
+
+- Keep accurate internal transfer progress.
+- Aggregate progress events.
+- Throttle UI-facing updates to a reasonable interval.
+- Do not update the entire database unnecessarily.
+- Update only the relevant transfer.
+- Avoid notifying every observer when one unrelated item changes.
+- Separate high-frequency telemetry from persistent database state.
+- Avoid rebuilding the entire notification for every tiny progress change.
+
+Progress must remain accurate without causing unnecessary recomposition.
+
+Do not reduce update frequency so aggressively that progress appears frozen.
+
+3.5 Performance measurement
+
+Use the available tools to measure performance before and after changes.
+
+Where supported, use:
+
+- Android Studio Profiler.
+- System Trace.
+- Macrobenchmark.
+- JankStats.
+- Compose compiler reports.
+- Layout Inspector.
+- StrictMode in debug builds.
+- Frame timing and frame-overrun metrics.
+
+Measure:
+
+- Settings scrolling.
+- Downloads scrolling.
+- Home-screen scrolling.
+- Navigation transitions.
+- Opening Settings.
+- Expanding settings sections.
+- Download progress updates while scrolling.
+- Browser tab operations.
+
+Record:
+
+- Frame time.
+- Janky frame percentage.
+- Recomposition counts where available.
+- Main-thread CPU activity.
+- Memory usage.
+- Startup time.
+
+For a 60 Hz display, the approximate frame budget is 16.67 ms.
+
+The goal is to minimize frames exceeding that budget.
+
+Do not force the display refresh rate or use artificial FPS overrides to hide rendering problems.
+
+Do not claim 60 FPS merely because the app launches successfully.
+
+---
+
+4. HTTP download engine: correctness and reliability
+
+The HTTP engine must be thoroughly audited and repaired.
+
+The current implementation has previously identified risks involving range requests, chunk completion, resume validation, final file handling and cancellation races.
+
+Replace fragile behavior with a reliable download implementation.
+
+4.1 HTTP range requests
+
+Implement strict range handling.
+
+Requirements:
+
+- Probe server support for byte ranges.
+- Use HTTP 206 Partial Content when a partial range is requested.
+- Never accept HTTP 200 as a valid response for a requested partial chunk.
+- Validate Content-Range.
+- Validate returned start offset.
+- Validate returned end offset.
+- Validate total file size when available.
+- Verify the received byte count.
+- Reject malformed or inconsistent range responses.
+- Fall back to a single-stream download when multipart downloading is unsupported.
+
+Never merge incorrectly downloaded chunks.
+
+4.2 Large-file safety
+
+Use Long for:
+
+- File sizes.
+- Byte offsets.
+- Range calculations.
+- Downloaded byte counts.
+- Content lengths.
+
+Avoid unsafe Long-to-Int conversions.
+
+Ensure downloads larger than 2 GB are handled correctly.
+
+Check arithmetic overflow before allocating buffers or calculating offsets.
+
+4.3 Resume and recovery
+
+Persist:
+
+- Original URL.
+- Final destination.
+- Temporary file path.
+- Total size.
+- Downloaded byte count.
+- Completed chunk information.
+- ETag.
+- Last-Modified.
+- Range support.
+- Current state.
+- Retry count.
+
+When resuming:
+
+1. Verify the remote file identity.
+2. Compare ETag or Last-Modified when available.
+3. Detect changed remote content.
+4. Do not mix old partial data with a different file.
+5. Revalidate range support.
+6. Reconstruct valid chunk state.
+7. Resume only from verified offsets.
+
+Support recovery after:
+
+- Application process death.
+- Android background restrictions.
+- Network loss.
+- Device restart.
+- Temporary storage failure.
+
+4.4 Atomic finalization
+
+A download must not be marked Completed before finalization succeeds.
+
+Requirements:
+
+- Verify the final expected size where known.
+- Verify all required chunks.
+- Flush and close file handles.
+- Use safe temporary-file handling.
+- Perform an atomic move or rename where possible.
+- Check the result of every rename or move operation.
+- Verify the final file exists.
+- Verify the destination is correct.
+- Report errors instead of silently marking success.
+
+---
+
+5. Central download queue and concurrency
+
+Implement one central queue manager.
+
+All transfer creation, resume, retry, recovery and background worker operations must use the same scheduling rules.
+
+Requirements:
+
+- Enforce maxConcurrentDownloads.
+- Enforce global download limits.
+- Support queued, active, paused, failed and completed states.
+- Start the next eligible queued transfer automatically.
+- Prevent duplicate workers for the same transfer.
+- Prevent two workers from writing to the same file.
+- Preserve priority ordering.
+- Handle cancellation safely.
+- Handle application restarts.
+- Recover interrupted jobs.
+
+Pause All
+
+Pause All must be a genuine global scheduler state.
+
+When enabled:
+
+- Stop active transfers safely.
+- Prevent queued transfers from starting.
+- Prevent newly added downloads from starting.
+- Prevent automatic retry from starting transfers.
+- Prevent background workers from bypassing the pause.
+- Preserve resumable progress.
+
+When disabled:
+
+- Re-evaluate network and battery restrictions.
+- Resume only eligible transfers.
+- Respect the active-download limit.
+
+A global pause must not be implemented as a UI-only flag.
+
+---
+
+6. Network and battery governance
+
+Implement the existing settings properly.
+
+6.1 Wi-Fi-only downloads
+
+- Detect network transport.
+- Prevent new mobile-data transfers when Wi-Fi-only is enabled.
+- Pause active transfers when policy requires it.
+- Resume when a permitted network becomes available.
+- Handle network changes without duplicate workers.
+
+6.2 VPN-only downloads
+
+Implement VPN detection using supported Android network capabilities.
+
+When VPN-only is enabled:
+
+- Do not start new transfers without an active qualifying VPN.
+- Pause or suspend transfers when the VPN disconnects according to policy.
+- Resume only when the VPN becomes available again.
+- Ensure retry and background worker paths follow the same rule.
+
+Do not pretend that a VPN is active merely because a VPN setting is enabled.
+
+6.3 Scheduling
+
+Implement actual schedule windows.
+
+Requirements:
+
+- Start and end time.
+- Overnight schedules.
+- Time-zone changes.
+- Device restart handling.
+- Next eligible start time.
+- Queue enforcement.
+- Background execution.
+
+6.4 Battery and charging policies
+
+Implement:
+
+- Charging-only downloads.
+- Battery cutoff threshold.
+- Battery-state monitoring.
+- Safe pause and resume behavior.
+- Consistent enforcement in background workers.
+
+Every setting must have a real execution path.
+
+---
+
+7. HLS downloader
+
+Inspect the existing HLS implementation and repair its incomplete behavior.
+
+Implement supported HLS workflows, including:
+
+- Master playlist parsing.
+- Variant selection.
+- Media playlist parsing.
+- Segment URL resolution.
+- Segment downloading.
+- Initialization sections.
+- Byte-range segments.
+- Discontinuities.
+- AES-128 encrypted segment handling.
+- Key retrieval.
+- IV handling.
+- Decryption validation.
+- Resume and recovery where feasible.
+- Correct output reconstruction.
+- Accurate progress reporting.
+- Error handling.
+
+Do not treat an HLS playlist as a completed video file.
+
+Do not claim unsupported DRM-protected content is downloadable.
+
+Preserve the original stream quality where possible.
+
+Avoid unnecessary transcoding.
+
+---
+
+8. DASH downloader
+
+Implement actual DASH segment downloading rather than saving an MPD manifest as an ordinary file.
+
+Requirements:
+
+- Parse MPD XML.
+- Resolve BaseURL.
+- Support Periods.
+- Support Representations.
+- Support SegmentTemplate.
+- Support SegmentList.
+- Support SegmentTimeline.
+- Retrieve initialization segments.
+- Download required audio/video segments.
+- Reconstruct supported streams.
+- Handle unsupported formats explicitly.
+- Report accurate progress and errors.
+
+Use safe XML parsing and validate external resource references.
+
+Do not falsely mark an MPD file as a completed video.
+
+---
+
+9. Browser and cookie handoff
+
+The browser and downloader must share the correct session context when a user initiates a download from an authenticated page.
+
+Investigate:
+
+- WebView CookieManager.
+- OkHttp CookieJar.
+- Redirect behavior.
+- User-Agent.
+- Referer.
+- Authentication headers.
+- Expiring signed URLs.
+- Download request metadata.
+
+Implement a controlled cookie handoff.
+
+Requirements:
+
+- Transfer relevant cookies for a user-authorized download.
+- Preserve required headers where appropriate.
+- Avoid exposing cookies in logs.
+- Do not store sensitive session information in plaintext.
+- Handle expired sessions.
+- Report authentication errors clearly.
+
+Do not blindly send browser cookies to unrelated domains.
+
+Implement domain-aware cookie transfer.
+
+---
+
+10. Room database and storage reliability
+
+The existing database configuration includes a destructive migration risk.
+
+Remove destructive migration fallback from production behavior.
+
+Implement:
+
+- Versioned Room migrations.
+- Non-destructive schema changes.
+- Migration tests.
+- Existing user-data preservation.
+- Safe database transactions.
+- Proper rollback/error handling.
+
+Do not delete the user's existing download records because of a schema change.
+
+SAF and file handling
+
+Repair:
+
+- SAF destination selection.
+- Persistent URI permissions.
+- Destination validation.
+- File movement.
+- Temporary-file cleanup.
+- Duplicate copies.
+- Storage-full behavior.
+- Permission revocation.
+- Interrupted file moves.
+- Final-file verification.
+
+If a destination operation fails, the transfer must not show Completed.
+
+Do not silently copy files to a different location while displaying the selected destination.
+
+Avoid duplicate storage copies unless explicitly requested.
+
+---
+
+11. Browser and WebView performance
+
+The browser can create memory pressure and affect FPS across the application.
+
+Inspect the WebView lifecycle.
+
+Requirements:
+
+- Avoid unbounded WebView retention.
+- Release closed tabs correctly.
+- Avoid retaining Activity or View references.
+- Avoid unnecessary JavaScript execution.
+- Throttle page scanning.
+- Cancel scans when a tab is closed or backgrounded.
+- Avoid repeated full-page DOM scans.
+- Avoid excessive MutationObserver activity.
+- Keep media detection efficient.
+- Use a bounded tab/resource policy.
+
+Investigate whether browser memory usage is causing Settings or other screens to stutter.
+
+Improve security without unnecessarily breaking legitimate websites.
+
+Review:
+
+- JavaScript interfaces.
+- File/content access.
+- Mixed content.
+- Popup behavior.
+- Incognito isolation.
+
+Do not break legitimate authentication, navigation or media playback.
+
+---
+
+12. Ad-blocking correctness
+
+Inspect the existing filter engine.
+
+Repair:
+
+- Filter-list activation.
+- Filter-list deactivation.
+- Runtime rule updates.
+- Duplicate rule accumulation.
+- Stale rules.
+- Exception rules.
+- Domain matching.
+- Persistent filter preferences.
+
+Changing a filter-list toggle must update actual runtime behavior.
+
+Do not leave settings that change only the visual switch.
+
+Avoid expensive DOM operations that can cause browser CPU spikes.
+
+---
+
+13. UI behavior and visual preservation
+
+Do not redesign the application unnecessarily.
+
+Preserve:
+
+- Existing UDM identity.
+- Existing navigation.
+- Existing feature organization.
+- Existing visual style.
+- Existing colors.
+- Existing functional controls.
+- Existing user workflows.
+
+The objective is to improve the application internally while retaining its familiar interface.
+
+Only change visual elements when necessary for performance, correctness, accessibility or usability.
+
+Do not introduce:
+
+- Unnecessary glass effects.
+- Heavy blur.
+- Expensive shadows.
+- Excessive animations.
+- Decorative loading animations.
+- Large unnecessary cards.
+- Additional features not requested.
+
+Prioritize responsive interactions and smooth scrolling.
+
+---
+
+14. General performance and memory optimization
+
+Optimize the whole application, not just Compose screens.
+
+Investigate:
+
+- Main-thread blocking.
+- Thread contention.
+- Coroutine cancellation.
+- Excessive dispatcher switching.
+- Excessive network concurrency.
+- Large buffers.
+- File I/O.
+- Database query frequency.
+- WebView memory.
+- Bitmap decoding.
+- Image caching.
+- Object retention.
+- Notification updates.
+- Background worker frequency.
+- Battery consumption.
+- Garbage collection pressure.
+
+Requirements:
+
+- No blocking disk or network operations on the main thread.
+- No expensive database queries during composition.
+- Use appropriate coroutine dispatchers.
+- Cancel obsolete work.
+- Avoid unbounded caches.
+- Avoid unnecessary polling.
+- Bound concurrent network operations.
+- Release resources after use.
+- Avoid excessive allocations in scrolling paths.
+- Keep idle CPU usage low.
+
+Do not improve FPS by disabling essential functionality.
+
+Do not make download progress inaccurate just to reduce UI updates.
+
+Do not use artificial delays or arbitrary thread priorities as substitutes for fixing bottlenecks.
+
+---
+
+15. Testing requirements
+
+Write meaningful tests for every major change.
+
+HTTP tests
+
+- HTTP 200 response to a range request.
+- Valid HTTP 206 response.
+- Incorrect Content-Range.
+- Truncated chunk.
+- Changed ETag.
+- Changed Last-Modified.
+- Resume after process interruption.
+- Large-file offset calculations.
+- Retry and cancellation.
+- Final rename failure.
+
+Queue tests
+
+- Maximum concurrent downloads.
+- Adding a transfer while the queue is full.
+- Pause All.
+- Adding a transfer during Pause All.
+- Resume All.
+- Automatic retry.
+- Duplicate worker prevention.
+- Process recovery.
+- Network policy enforcement.
+
+HLS/DASH tests
+
+- Master playlist.
+- Media playlist.
+- Encrypted HLS segment.
+- Byte-range segment.
+- Initialization section.
+- MPD parsing.
+- SegmentTemplate.
+- SegmentTimeline.
+- Audio/video reconstruction.
+- Unsupported stream reporting.
+
+Database and storage tests
+
+- Room migration.
+- Existing data preservation.
+- SAF permission failure.
+- Destination unavailable.
+- File movement failure.
+- Interrupted move.
+- Duplicate-file prevention.
+- Final-file verification.
+
+UI and performance tests
+
+- Settings screen scrolling.
+- Downloads screen scrolling.
+- Home screen scrolling.
+- Navigation transitions.
+- Settings toggles.
+- Large transfer lists.
+- Frequent download progress updates.
+- Browser tab opening and closing.
+
+Add regression tests for every defect fixed.
+
+CI must fail if required tests fail.
+
+Do not use continue-on-error to conceal test failures.
+
+Do not leave placeholder tests that merely check whether the application launches.
+
+---
+
+16. Implementation order
+
+Work in controlled phases. Do not modify everything simultaneously.
+
+Phase 1 — Baseline and source audit
+
+- Inspect all project source.
+- Identify actual bugs.
+- Identify Settings FPS bottlenecks.
+- Identify whole-app rendering bottlenecks.
+- Record current dependencies and configuration.
+- Run the baseline build.
+- Run existing tests.
+- Preserve a rollback point.
+
+Deliver a concise audit before major modifications.
+
+Phase 2 — FPS and rendering optimization
+
+Start with the Settings screen because its frame drops are particularly noticeable.
+
+Then optimize:
+
+- Home.
+- Downloads.
+- Browser.
+- Search.
+- Other screens.
+
+Fix the underlying recomposition, state, list and main-thread issues.
+
+Measure the results.
+
+Do not remove features or make arbitrary UI changes.
+
+Phase 3 — HTTP engine
+
+- Repair range handling.
+- Repair resume validation.
+- Fix chunk integrity.
+- Fix large-file handling.
+- Fix cancellation races.
+- Fix atomic finalization.
+- Add retries.
+- Add tests.
+
+Phase 4 — Queue and scheduler
+
+- Implement central queue ownership.
+- Enforce concurrency.
+- Fix Pause All.
+- Fix resume and recovery.
+- Enforce policies in every worker path.
+- Add tests.
+
+Phase 5 — Network governance
+
+- Wi-Fi restrictions.
+- VPN-only restrictions.
+- Charging-only behavior.
+- Battery cutoff.
+- Schedule windows.
+- Network-change recovery.
+
+Phase 6 — HLS and DASH
+
+- Implement real segment handling.
+- Implement supported encryption.
+- Implement reconstruction.
+- Add validation tests.
+
+Phase 7 — Browser and storage
+
+- Cookie handoff.
+- Browser lifecycle.
+- Page scanning.
+- WebView memory.
+- SAF handling.
+- Room migrations.
+- File recovery.
+
+Phase 8 — Final optimization and validation
+
+- Recheck FPS across all screens.
+- Recheck Settings scrolling.
+- Run the full test suite.
+- Run release build.
+- Inspect APK size.
+- Check native and Android dependency compatibility.
+- Verify app launch and major workflows.
+
+If a phase uncovers a dependency on an earlier phase, resolve it properly instead of creating a temporary workaround.
+
+---
+
+17. Strict rules
+
+1. Work on the existing Downloader-UDM project.
+2. Do not migrate to React Native or Expo.
+3. Do not introduce Rust or Cargo.
+4. Do not replace real download behavior with simulated functionality.
+5. Do not fake progress.
+6. Do not leave non-functional settings.
+7. Do not silently swallow errors.
+8. Do not use destructive database migrations.
+9. Do not bypass Pause All.
+10. Do not bypass concurrency or network policies in background workers.
+11. Do not mark incomplete files as completed.
+12. Do not break existing user data.
+13. Do not remove existing features without documenting the reason.
+14. Do not redesign the UI unnecessarily.
+15. Do not optimize FPS by disabling important functionality.
+16. Do not claim a performance improvement without measurements.
+17. Do not claim tests passed unless the actual test output confirms it.
+18. Keep the code maintainable and avoid unnecessary dependencies.
+
+If a requested capability cannot be implemented in this workspace, explain the exact technical limitation and implement the strongest legitimate alternative.
+
+---
+
+18. Final report
+
+When implementation is complete, provide:
+
+1. Source-code audit findings.
+2. Root causes of Settings frame drops.
+3. Root causes of frame drops elsewhere.
+4. Files created, changed and removed.
+5. Compose rendering optimizations.
+6. HTTP engine fixes.
+7. Queue and scheduler fixes.
+8. Network and battery governance changes.
+9. HLS/DASH implementation status.
+10. Browser and cookie improvements.
+11. Room and SAF improvements.
+12. Memory and CPU optimizations.
+13. Test results, including failures.
+14. Before-and-after performance measurements.
+15. Build status.
+16. APK artifact location.
+17. Remaining limitations.
+
+For FPS, include actual frame-time or jank measurements where available. If device-level profiling is unavailable, clearly distinguish automated or emulator results from real-device measurements.
+
+Do not claim that the application achieves Maglev-level performance without evidence.
+
+Final objective
+
+Deliver a significantly faster, smoother, more reliable and fully functional Kotlin/Jetpack Compose version of Downloader-UDM.
+
+The Settings screen must scroll smoothly, but performance improvements must apply across the entire application.
+
+Fix the underlying causes of lag, frame drops, download corruption, queue inconsistencies and storage errors. Preserve existing functionality and user data while improving the application's overall performance and reliability.
