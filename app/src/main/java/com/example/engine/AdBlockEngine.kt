@@ -9,7 +9,6 @@ import com.example.data.SiteRuleDao
 import com.example.data.SiteRuleEntity
 import com.example.data.UserScriptEntity
 import java.io.File
-import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -59,83 +58,6 @@ data class AdBlockStats(
   val allowedByException: Long = 0L,
   val unsupportedRulesSkipped: Long = 0L,
   val activeRuleCount: Int = 0
-)
-
-private enum class RuleCategory {
-  AD,
-  PRIVACY,
-  MALWARE,
-  ANNOYANCE
-}
-
-private data class NetworkFilterRule(
-  val rawKey: String,
-  val category: RuleCategory,
-  val isException: Boolean,
-  val isImportant: Boolean,
-  val isPopupOnly: Boolean,
-  val isBadFilter: Boolean,
-  val domainAnchorHost: String?, // non-null for fast ||domain^ rules with optional modifiers
-  val startAnchored: Boolean,
-  val endAnchored: Boolean,
-  val compiledRegex: Regex?,
-  val literalNeedle: String?,
-  val allowedTypes: Set<AdResourceType>,
-  val blockedTypes: Set<AdResourceType>,
-  val thirdPartyFilter: Boolean?, // true = 3p only, false = 1p only, null = either
-  val includeDomains: Set<String>,
-  val excludeDomains: Set<String>
-)
-
-private data class StyleInjectionRule(
-  val selector: String,
-  val declarations: String,
-  val includeDomains: Set<String>,
-  val excludeDomains: Set<String>
-)
-
-private data class ProceduralCosmeticRule(
-  val baseSelector: String,
-  val hasTextPattern: String?,
-  val hasTextIgnoreCase: Boolean,
-  val upwardSteps: Int,
-  val upwardSelector: String?,
-  val removeNode: Boolean,
-  val includeDomains: Set<String>,
-  val excludeDomains: Set<String>
-)
-
-private data class ParsedSubscription(
-  val listId: String,
-  val category: RuleCategory,
-  val domainBlocks: Map<String, RuleCategory>,
-  val domainExceptions: Set<String>,
-  val networkRules: List<NetworkFilterRule>,
-  val badFilterKeys: Set<String>,
-  val globalCosmeticSelectors: List<String>,
-  val globalCosmeticExceptions: Set<String>,
-  val domainCosmeticSelectors: Map<String, List<String>>,
-  val domainCosmeticExceptions: Map<String, Set<String>>,
-  val styleRules: List<StyleInjectionRule>,
-  val proceduralRules: List<ProceduralCosmeticRule>,
-  val totalParsedLines: Int,
-  val unsupportedCount: Int
-)
-
-private data class RuleSnapshot(
-  val domainBlocks: Map<String, RuleCategory>,
-  val domainExceptions: Set<String>,
-  val blockRules: List<NetworkFilterRule>,
-  val importantBlockRules: List<NetworkFilterRule>,
-  val exceptionRules: List<NetworkFilterRule>,
-  val globalCosmeticSelectors: List<String>,
-  val globalCosmeticExceptions: Set<String>,
-  val domainCosmeticSelectors: Map<String, List<String>>,
-  val domainCosmeticExceptions: Map<String, Set<String>>,
-  val styleRules: List<StyleInjectionRule>,
-  val proceduralRules: List<ProceduralCosmeticRule>,
-  val unsupportedCount: Int,
-  val totalRuleCount: Int
 )
 
 /**
@@ -316,27 +238,8 @@ class AdBlockEngine(
   fun gpcRequestHeaders(enabled: Boolean): Map<String, String> =
     if (enabled) mapOf(GPC_HEADER_NAME to GPC_HEADER_VALUE) else emptyMap()
 
-  fun buildGpcScript(enabled: Boolean): String {
-    if (!enabled) return ""
-    return """
-      (function() {
-        try {
-          if (typeof Navigator !== 'undefined' && Navigator.prototype) {
-            Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {
-              get: function() { return true; },
-              configurable: true
-            });
-          }
-          if (window.navigator) {
-            Object.defineProperty(window.navigator, 'globalPrivacyControl', {
-              get: function() { return true; },
-              configurable: true
-            });
-          }
-        } catch(e) {}
-      })();
-    """.trimIndent()
-  }
+  fun buildGpcScript(enabled: Boolean): String =
+    if (enabled) AdBlockScriptTemplates.buildGpcScript() else ""
 
   fun buildUserScriptsInjectionJs(scripts: List<UserScriptEntity>, pageUrl: String): String {
     val matching =
@@ -480,11 +383,13 @@ class AdBlockEngine(
 
     // 4. Network pattern rules (protect direct video/audio streams & top-level documents without explicit $document)
     val isDirectMedia = effectiveType == AdResourceType.MEDIA
+    val hasExplicitStreamingAdSignal =
+      AdBlockDefaultRules.STREAMING_AD_MEDIA_MARKERS.any { lowerUrl.contains(it) }
     for (rule in snapshot.blockRules) {
       if (isMainFrameDoc && AdResourceType.DOCUMENT !in rule.allowedTypes) {
         continue
       }
-      if (isDirectMedia && !lowerUrl.contains("vast") && !lowerUrl.contains("vpaid") && !lowerUrl.contains("preroll")) {
+      if (isDirectMedia && !hasExplicitStreamingAdSignal) {
         if (rule.domainAnchorHost == null && rule.literalNeedle == null) continue
       }
       if (matchesNetworkRule(rule, lowerUrl, reqHost, pageHost, isThirdParty, effectiveType)) {
@@ -500,8 +405,8 @@ class AdBlockEngine(
         cleanPath.endsWith(".mp4") || cleanPath.endsWith(".m3u8") || cleanPath.endsWith(".mpd") ||
           cleanPath.endsWith(".ts") || cleanPath.endsWith(".webm") || cleanPath.endsWith(".mp3") ||
           cleanPath.endsWith(".m4a")
-      if (!mediaExt) {
-        val adHit = DEFAULT_AD_URL_PATTERNS.any { lowerUrl.contains(it) }
+      if (!mediaExt || hasExplicitStreamingAdSignal) {
+        val adHit = AdBlockDefaultRules.DEFAULT_AD_URL_PATTERNS.any { lowerUrl.contains(it) }
         val firstPartyExplicitAd =
           isFirstParty && (lowerUrl.contains("/ads/") || lowerUrl.contains("/pagead/") || lowerUrl.contains("/adserver"))
         if (adHit || firstPartyExplicitAd) {
@@ -584,7 +489,7 @@ class AdBlockEngine(
 
     // Never interfere with trusted Auth / OAuth / Payment flows
     val targetHost = PublicSuffixHelper.extractHost(targetUrl)
-    if (targetHost != null && TRUSTED_AUTH_PAYMENT_DOMAINS.any { PublicSuffixHelper.isSameSite(targetHost, it) || targetHost.endsWith(".$it") || targetHost == it }) {
+    if (targetHost != null && AdBlockDefaultRules.TRUSTED_AUTH_PAYMENT_DOMAINS.any { PublicSuffixHelper.isSameSite(targetHost, it) || targetHost.endsWith(".$it") || targetHost == it }) {
       return NavigationDecision(NavigationAction.ALLOW)
     }
 
@@ -596,7 +501,7 @@ class AdBlockEngine(
     val snapshot = snapshotRef.get()
     val targetBlockedByDomain =
       targetHost != null && findDomainBlockCategory(targetHost, snapshot.domainBlocks) != null
-    val isKnownAdPopupUrl = POPUP_URL_PATTERNS.any { lower.contains(it) } || targetBlockedByDomain
+    val isKnownAdPopupUrl = AdBlockDefaultRules.POPUP_URL_PATTERNS.any { lower.contains(it) } || targetBlockedByDomain
 
     // Redirect protection works independently of popup blocking
     if (redirectProtection) {
@@ -604,7 +509,7 @@ class AdBlockEngine(
         return NavigationDecision(NavigationAction.BLOCK_REDIRECT, "Blocked multi-hop cross-site redirect chain")
       }
       val crossDomain = currentHost != null && targetHost != null && !PublicSuffixHelper.isSameSite(currentHost, targetHost)
-      if (crossDomain && (isKnownAdPopupUrl || SUSPICIOUS_REDIRECT_PARAMS.any { lower.contains(it) })) {
+      if (crossDomain && (isKnownAdPopupUrl || AdBlockDefaultRules.SUSPICIOUS_REDIRECT_PARAMS.any { lower.contains(it) })) {
         return NavigationDecision(NavigationAction.BLOCK_REDIRECT, "Blocked suspicious tracking redirect")
       }
       if (isForMainFrame && crossDomain && !isRedirect && !hasUserGesture) {
@@ -734,29 +639,7 @@ class AdBlockEngine(
         .replace("\u2028", "")
         .replace("\u2029", "")
 
-    return """
-      (function() {
-        try {
-          var sig = '$cssSignature';
-          var applyStyle = function() {
-            var root = document.head || document.documentElement;
-            if (!root) return false;
-            var id = 'udm-cosmetic-style';
-            var existing = document.getElementById(id);
-            if (existing && existing.getAttribute('data-udm-sig') === sig) return true;
-            var style = existing || document.createElement('style');
-            style.id = id;
-            style.setAttribute('data-udm-sig', sig);
-            style.textContent = '$escapedCss';
-            if (!existing) root.appendChild(style);
-            return true;
-          };
-          if (!applyStyle()) {
-            document.addEventListener('DOMContentLoaded', applyStyle, { once: true });
-          }
-        } catch(e) {}
-      })();
-    """.trimIndent()
+    return AdBlockScriptTemplates.buildCosmeticCssInjector(cssSignature, escapedCss)
   }
 
   fun buildPopupShieldScript(
@@ -779,7 +662,7 @@ class AdBlockEngine(
         "[]"
       }
 
-    return buildCombinedShieldJs(
+    return AdBlockScriptTemplates.buildCombinedShieldJs(
       popupGuardEnabled = shouldGuardPopups,
       layoutCollapseEnabled = shouldCollapseAds,
       proceduralRulesJson = procRulesJson
@@ -1276,13 +1159,13 @@ class AdBlockEngine(
           unsupportedCount++
           return@forEach
         }
-        if (needle != null && (needle.length < 4 || needle in TRIVIAL_NEEDLES)) {
+        if (needle != null && (needle.length < 4 || needle in AdBlockDefaultRules.TRIVIAL_NEEDLES)) {
           unsupportedCount++
           return@forEach
         }
         if (regex != null && includeDomains.isEmpty()) {
           val matchesSafeRoot =
-            SAFE_PROBE_URLS.any { probe -> runCatching { regex.containsMatchIn(probe) }.getOrDefault(false) }
+            AdBlockDefaultRules.SAFE_PROBE_URLS.any { probe -> runCatching { regex.containsMatchIn(probe) }.getOrDefault(false) }
           if (matchesSafeRoot) {
             unsupportedCount++
             return@forEach
@@ -1438,7 +1321,7 @@ class AdBlockEngine(
       return false
     }
     val lower = trimmed.lowercase()
-    if (lower in DANGEROUS_ROOT_SELECTORS) return false
+    if (lower in AdBlockDefaultRules.DANGEROUS_ROOT_SELECTORS) return false
     return true
   }
 
@@ -1603,30 +1486,36 @@ class AdBlockEngine(
             distinctGlobalCosmetic.size +
             styleRules.size +
             proceduralRules.size +
-            DEFAULT_AD_URL_PATTERNS.size
+            AdBlockDefaultRules.DEFAULT_AD_URL_PATTERNS.size
       )
     snapshotRef.set(newSnap)
     publishStats()
   }
 
   private fun buildDefaultBaselineSnapshot(): RuleSnapshot {
-    val domains = HashMap<String, RuleCategory>(DEFAULT_AD_TRACKER_DOMAINS.size + DEFAULT_TRACKER_DOMAINS.size)
-    DEFAULT_AD_TRACKER_DOMAINS.forEach { domains[it] = RuleCategory.AD }
-    DEFAULT_TRACKER_DOMAINS.forEach { domains[it] = RuleCategory.PRIVACY }
+    val domains =
+      HashMap<String, RuleCategory>(
+        AdBlockDefaultRules.DEFAULT_AD_TRACKER_DOMAINS.size + AdBlockDefaultRules.DEFAULT_TRACKER_DOMAINS.size
+      )
+    AdBlockDefaultRules.DEFAULT_AD_TRACKER_DOMAINS.forEach { domains[it] = RuleCategory.AD }
+    AdBlockDefaultRules.DEFAULT_TRACKER_DOMAINS.forEach { domains[it] = RuleCategory.PRIVACY }
     return RuleSnapshot(
       domainBlocks = domains,
       domainExceptions = emptySet(),
       blockRules = emptyList(),
       importantBlockRules = emptyList(),
       exceptionRules = emptyList(),
-      globalCosmeticSelectors = DEFAULT_COSMETIC_SELECTORS,
+      globalCosmeticSelectors = AdBlockDefaultRules.DEFAULT_COSMETIC_SELECTORS,
       globalCosmeticExceptions = emptySet(),
       domainCosmeticSelectors = emptyMap(),
       domainCosmeticExceptions = emptyMap(),
       styleRules = emptyList(),
-      proceduralRules = DEFAULT_PROCEDURAL_RULES,
+      proceduralRules = AdBlockDefaultRules.DEFAULT_PROCEDURAL_RULES,
       unsupportedCount = 0,
-      totalRuleCount = domains.size + DEFAULT_AD_URL_PATTERNS.size + DEFAULT_COSMETIC_SELECTORS.size
+      totalRuleCount =
+        domains.size +
+          AdBlockDefaultRules.DEFAULT_AD_URL_PATTERNS.size +
+          AdBlockDefaultRules.DEFAULT_COSMETIC_SELECTORS.size
     )
   }
 
@@ -1660,1084 +1549,17 @@ class AdBlockEngine(
   }
 
   companion object {
-    /**
-     * Full 7-category filter list catalog matching EasyList, uBlock Origin, AdGuard, HaGeZi, StevenBlack,
-     * Dan Pollock, Peter Lowe, and 37 regional lists (plus UDM fixes).
-     */
-    fun defaultFilterLists(): List<FilterListEntity> {
-      val list = ArrayList<FilterListEntity>(68)
-      var order = 0
-      fun add(
-        id: String,
-        name: String,
-        desc: String,
-        url: String,
-        category: String,
-        enabled: Boolean,
-        ruleCount: Int
-      ) {
-        list.add(
-          FilterListEntity(
-            id = id,
-            name = name,
-            description = desc,
-            url = url,
-            category = category,
-            enabled = enabled,
-            isBuiltIn = true,
-            ruleCount = ruleCount,
-            lastUpdated = 0L,
-            status = if (enabled) "Active" else "Off",
-            sortOrder = order++
-          )
-        )
-      }
+    const val GPC_HEADER_NAME = AdBlockDefaultRules.GPC_HEADER_NAME
+    const val GPC_HEADER_VALUE = AdBlockDefaultRules.GPC_HEADER_VALUE
 
-      // Built in (11) - 9 enabled by default
-      add("easylist", "EasyList", "Ads on most websites.", "https://easylist.to/easylist/easylist.txt", "Built in", true, 78954)
-      add("ublock_filters", "uBlock Origin filters", "More ads and pop-ups that EasyList misses.", "https://ublockorigin.github.io/uAssets/filters/filters.txt", "Built in", true, 22751)
-      add("easyprivacy", "EasyPrivacy", "Trackers that follow you from site to site.", "https://easylist.to/easylist/easyprivacy.txt", "Built in", true, 56988)
-      add("ublock_privacy", "uBlock Origin privacy", "More trackers, and tracking added to links.", "https://ublockorigin.github.io/uAssets/filters/privacy.txt", "Built in", true, 1567)
-      add("ublock_badware", "uBlock Origin badware", "Sites known for scams and malware.", "https://ublockorigin.github.io/uAssets/filters/badware.txt", "Built in", true, 4802)
-      add("ublock_unbreak", "uBlock Origin unbreak", "Lets through what sites need to work.", "https://ublockorigin.github.io/uAssets/filters/unbreak.txt", "Built in", true, 2427)
-      add("ublock_quick", "uBlock Origin quick fixes", "Fixes for sites the other lists break, often the same day.", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt", "Built in", true, 303)
-      add("hagezi_pro", "HaGeZi Pro: trackers and telemetry", "Tracking, telemetry and ad servers that DNS blockers catch.", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt", "Built in", true, 230768)
-      add("udm_fixes", "UDM fixes", "Sign-in pop-ups and \"open in app\" banners other lists miss.", "https://ublockorigin.github.io/uAssets/filters/annoyances-others.txt", "Built in", true, 11)
-      add("stevenblack", "StevenBlack hosts", "A large list of ad and malware addresses. Not on your phone until you turn it on.", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", "Built in", false, 0)
-      add("ublock_experimental", "uBlock filters – Experimental", "Experimental filter rules from uBlock Origin.", "https://ublockorigin.github.io/uAssets/filters/filters-experimental.txt", "Built in", false, 0)
+    fun defaultFilterLists(): List<FilterListEntity> = AdBlockDefaultRules.defaultFilterLists()
 
-      // Ads (2) - 1 enabled
-      add("adguard_ads", "AdGuard – Ads", "AdGuard Base desktop and web ad blocking filters.", "https://filters.adtidy.org/extension/ublock/filters/2_without_easylist.txt", "Ads", false, 0)
-      add("adguard_mobile_ads", "AdGuard – Mobile Ads", "Mobile web ad networks and redirect banners.", "https://filters.adtidy.org/extension/ublock/filters/11.txt", "Ads", true, 7981)
+    fun stripTrackingParameters(rawUrl: String): String = AdBlockDefaultRules.stripTrackingParameters(rawUrl)
 
-      // Privacy (2) - 1 enabled
-      add("adguard_url_tracking", "AdGuard/uBO – URL Tracking Protection", "Strips tracking parameters from shared and opened links.", "https://filters.adtidy.org/extension/ublock/filters/17.txt", "Privacy", true, 2559)
-      add("block_lan_intrusion", "Block Outsider Intrusion into LAN", "Blocks public websites from probing private LAN addresses.", "https://ublockorigin.github.io/uAssets/filters/lan-block.txt", "Privacy", false, 0)
+    fun validateUserScript(name: String, matchPattern: String, scriptCode: String): UserScriptValidationResult =
+      AdBlockDefaultRules.validateUserScript(name, matchPattern, scriptCode)
 
-      // Malware (2) - 1 enabled
-      add("online_malicious", "Online Malicious URL Blocklist", "Known malicious distribution and drive-by URLs.", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt", "Malware", true, 2192)
-      add("phishing_blocklist", "Phishing URL Blocklist", "Verified phishing and credential harvesting domains.", "https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt", "Malware", false, 0)
-
-      // Annoyances (16) - 4 enabled
-      add("adguard_cookies", "AdGuard – Cookie Notices", "Hides intrusive GDPR & consent pop-ups.", "https://filters.adtidy.org/extension/ublock/filters/18.txt", "Annoyances", true, 20948)
-      add("ublock_cookies", "uBlock filters – Cookie Notices", "Additional cookie notice suppression rules.", "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt", "Annoyances", true, 2398)
-      add("easylist_cookies", "EasyList – Cookie Notices", "Community cookie notice filter list.", "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt", "Annoyances", false, 0)
-      add("adguard_social", "AdGuard – Social Widgets", "Hides third-party share buttons and social embeds.", "https://filters.adtidy.org/extension/ublock/filters/4.txt", "Annoyances", false, 0)
-      add("easylist_social", "EasyList – Social Widgets", "Fanboy social widget and share counter rules.", "https://easylist.to/easylist/fanboy-social.txt", "Annoyances", false, 0)
-      add("fanboy_antifb", "Fanboy – Anti-Facebook", "Blocks third-party Facebook embeds and tracking widgets.", "https://www.fanboy.co.nz/fanboy-antifacebook.txt", "Annoyances", false, 0)
-      add("adguard_popup_overlays", "AdGuard – Popup Overlays", "Removes full-page overlays and anti-scroll modals.", "https://filters.adtidy.org/extension/ublock/filters/19.txt", "Annoyances", true, 22745)
-      add("adguard_mobile_app_banners", "AdGuard – Mobile App Banners", "Hides \"Open in app\" prompts on mobile sites.", "https://filters.adtidy.org/extension/ublock/filters/20.txt", "Annoyances", true, 5565)
-      add("adguard_other_annoyances", "AdGuard – Other Annoyances", "Floating bars, survey prompts and nag dialogs.", "https://filters.adtidy.org/extension/ublock/filters/21.txt", "Annoyances", false, 0)
-      add("adguard_widgets", "AdGuard – Widgets", "Support chat bubbles and third-party site widgets.", "https://filters.adtidy.org/extension/ublock/filters/22.txt", "Annoyances", false, 0)
-      add("easylist_other_annoyances", "EasyList – Other Annoyances", "Fanboy's Annoyance extra UI clutter rules.", "https://secure.fanboy.co.nz/fanboy-annoyance.txt", "Annoyances", false, 0)
-      add("easylist_chat", "EasyList – Chat Widgets", "Hides third-party customer support chat boxes.", "https://easylist-downloads.adblockplus.org/easylist-chat.txt", "Annoyances", false, 0)
-      add("easylist_ai", "EasyList – AI Widgets", "Hides unsolicited embedded AI assistant pop-ups.", "https://easylist-downloads.adblockplus.org/easylist-ai.txt", "Annoyances", false, 0)
-      add("easylist_newsletters", "EasyList – Newsletter Notices", "Hides email signup overlays and exit-intent modals.", "https://easylist-downloads.adblockplus.org/easylist-newsletters.txt", "Annoyances", false, 0)
-      add("easylist_notifications", "EasyList – Notifications", "Blocks web push notification prompt overlays.", "https://easylist-downloads.adblockplus.org/easylist-notifications.txt", "Annoyances", false, 0)
-      add("ublock_annoyances", "uBlock filters – Annoyances", "uBlock Origin annoyance and overlay cleanup rules.", "https://ublockorigin.github.io/uAssets/filters/annoyances.txt", "Annoyances", false, 0)
-
-      // Multipurpose (2) - 1 enabled
-      add("dan_pollock", "Dan Pollock's hosts file", "Long-running ad, tracker and shock-site hosts list.", "https://someonewhocares.org/hosts/hosts", "Multipurpose", false, 0)
-      add("peter_lowe", "Peter Lowe's Ad and tracking server list", "Curated ad & tracking servers blocklist.", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext", "Multipurpose", true, 3579)
-
-      // Regions (37)
-      val regionalLists = listOf(
-        Triple("reg_ar", "ARA: AdGuard Arabic", "https://filters.adtidy.org/extension/ublock/filters/14.txt"),
-        Triple("reg_bg", "BGR: Bulgarian Adblock list", "https://stanev.org/abp/adblock_bg.txt"),
-        Triple("reg_zh", "CHN: AdGuard Chinese", "https://filters.adtidy.org/extension/ublock/filters/224.txt"),
-        Triple("reg_cz", "CZE, SVK: EasyList Czech and Slovak", "https://raw.githubusercontent.com/tomasko126/easylistczechandslovak/master/filters.txt"),
-        Triple("reg_de", "DEU: EasyList Germany", "https://easylist.to/easylistgermany/easylistgermany.txt"),
-        Triple("reg_es", "SPA: AdGuard Spanish/Portuguese", "https://filters.adtidy.org/extension/ublock/filters/9.txt"),
-        Triple("reg_ee", "EST: Eesti saitidele kohandatud filter", "https://adblock.ee/list.txt"),
-        Triple("reg_fa", "IRN: PersianBlocker", "https://raw.githubusercontent.com/MasterKia/PersianBlocker/main/PersianBlocker.txt"),
-        Triple("reg_fi", "FIN: Adblock List for Finland", "https://raw.githubusercontent.com/finnish-easylist-addition/finnish-easylist-addition/master/Finland_adb.txt"),
-        Triple("reg_fr", "FRA: AdGuard French", "https://filters.adtidy.org/extension/ublock/filters/16.txt"),
-        Triple("reg_gr", "GRC: Greek AdBlock Filter", "https://www.void.gr/kargig/void-gr-filters.txt"),
-        Triple("reg_he", "ISR: EasyList Hebrew", "https://raw.githubusercontent.com/easylist/EasyListHebrew/master/EasyListHebrew.txt"),
-        Triple("reg_hu", "HUN: hufilter", "https://raw.githubusercontent.com/hufilter/hufilter/master/hufilter-ublock.txt"),
-        Triple("reg_id", "IDN, MYS: ABPindo", "https://raw.githubusercontent.com/ABPindo/indonesianadblockrules/master/subscriptions/abpindo.txt"),
-        Triple("reg_in", "IND: IndianList", "https://easylist-downloads.adblockplus.org/indianlist.txt"),
-        Triple("reg_is", "ISL: Icelandic Adblock List", "https://adblock.gardar.net/is.abp.txt"),
-        Triple("reg_it", "ITA: EasyList Italy", "https://easylist-downloads.adblockplus.org/easylistitaly.txt"),
-        Triple("reg_jp", "JPN: AdGuard Japanese", "https://filters.adtidy.org/extension/ublock/filters/7.txt"),
-        Triple("reg_kr", "KOR: List-KR", "https://cdn.jsdelivr.net/gh/List-KR/List-KR@latest/filter.txt"),
-        Triple("reg_lt", "LTU: EasyList Lithuania", "https://raw.githubusercontent.com/EasyList-Lithuania/easylist_lithuania/master/easylistlithuania.txt"),
-        Triple("reg_lv", "LVA: Latvian List", "https://raw.githubusercontent.com/Latvian-List/adblock-latvian/master/lists/latvian-list.txt"),
-        Triple("reg_mk", "MKD: Macedonian adBlock Filters", "https://raw.githubusercontent.com/tomek89/Macedonian-adBlock-Filters/master/Filters"),
-        Triple("reg_nl", "NLD: AdGuard Dutch", "https://filters.adtidy.org/extension/ublock/filters/8.txt"),
-        Triple("reg_no", "NOR: Dandelion Sprout's Nordic Filters", "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/NorwegianList.txt"),
-        Triple("reg_pl", "POL: Oficjalne Polskie Filtry do AdBlocka", "https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock.txt"),
-        Triple("reg_pt", "PRT, BRA: EasyList Portuguese", "https://easylist-downloads.adblockplus.org/easylistportuguese.txt"),
-        Triple("reg_ro", "ROU: ROList", "https://www.zoso.ro/pages/rolist.txt"),
-        Triple("reg_ru", "RUS: AdGuard Russian", "https://filters.adtidy.org/extension/ublock/filters/1.txt"),
-        Triple("reg_se", "SWE: Frellwit's Swedish Filter", "https://raw.githubusercontent.com/lassekongo83/Frellwits-filter-lists/master/Frellwits-Swedish-Filter.txt"),
-        Triple("reg_th", "THA: EasyList Thailand", "https://raw.githubusercontent.com/easylist-thailand/easylist-thailand/master/subscription/easylist-thailand.txt"),
-        Triple("reg_tr", "TUR: AdGuard Turkish", "https://filters.adtidy.org/extension/ublock/filters/13.txt"),
-        Triple("reg_ua", "UKR: AdGuard Ukrainian", "https://filters.adtidy.org/extension/ublock/filters/23.txt"),
-        Triple("reg_vn", "VNM: ABPVN List", "https://raw.githubusercontent.com/abpvn/abpvn/master/filter/abpvn.txt"),
-        Triple("reg_cjx", "CHN: CJX's Annoyances", "https://raw.githubusercontent.com/cjx82630/cjxlist/master/cjx-annoyance.txt"),
-        Triple("reg_fr_el", "FRA: Liste FR", "https://easylist-downloads.adblockplus.org/liste_fr.txt"),
-        Triple("reg_es_el", "SPA: EasyList Spanish", "https://easylist-downloads.adblockplus.org/easylistspanish.txt"),
-        Triple("reg_kr_yous", "KOR: YousList", "https://raw.githubusercontent.com/yous/YousList/master/youslist.txt")
-      )
-      regionalLists.forEach { (id, name, url) ->
-        add(id, name, "Regional filter list", url, "Regions", false, 0)
-      }
-      return list
-    }
-
-    private val DANGEROUS_ROOT_SELECTORS = setOf(
-      "*", "html", "body", "head", "main", "article", "section", "header", "footer", "nav",
-      "div", "span", "p", "a", "ul", "ol", "li", "img", "iframe", "video", "audio",
-      "#app", "#root", "#__next", "#main", "#content", "#page", ".container", ".wrapper", ".content", ".page"
-    )
-
-    private val TRIVIAL_NEEDLES = setOf(
-      "http://", "https://", "http", "https", "://", ".com", ".net", ".org", "www.", "html", "index"
-    )
-
-    private val SAFE_PROBE_URLS = listOf(
-      "https://example.com/",
-      "https://www.google.com/search?q=test",
-      "https://en.wikipedia.org/wiki/Main_Page"
-    )
-
-    private val TRUSTED_AUTH_PAYMENT_DOMAINS = setOf(
-      "accounts.google.com", "login.microsoftonline.com", "appleid.apple.com",
-      "github.com", "checkout.stripe.com", "paypal.com", "auth0.com", "okta.com"
-    )
-
-    private val DEFAULT_AD_TRACKER_DOMAINS = setOf(
-      "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
-      "pagead2.googlesyndication.com", "adnxs.com", "adsrvr.org", "advertising.com",
-      "taboola.com", "outbrain.com", "mgid.com", "revcontent.com", "criteo.com",
-      "pubmatic.com", "rubiconproject.com", "openx.net", "casalemedia.com", "smartadserver.com",
-      "popads.net", "popcash.net", "propellerads.com", "propellerclick.com", "onclickads.net",
-      "onclkds.com", "acscdn.com", "clickadu.com", "galaksion.com", "evadav.com",
-      "rollerads.com", "richpush.co", "pushame.com", "izooto.com", "monetag.com",
-      "exoclick.com", "exosrv.com", "realsrv.com", "magsrv.com", "tsyndicate.com",
-      "juicyads.com", "trafficjunky.net", "trafficstars.com", "ero-advertising.com",
-      "plugrush.com", "adtng.com", "adxpansion.com", "adsterra.com", "highperformanceformat.com",
-      "profitabledisplaynetwork.com", "profitablecpmrate.com", "admaven.com", "ad-maven.com",
-      "adcash.com", "bidgear.com", "a-ads.com", "bidvertiser.com", "hilltopads.net",
-      "alwingulla.com", "thaudray.com", "betteradsystem.com", "twinrdengine.com",
-      "popmyads.com", "adskeeper.com", "clickaine.com", "pubfuture.com",
-      "shorte.st", "adf.ly", "ouo.io", "shrinkme.io", "linkvertise.com",
-      "zedo.com", "media.net", "amazon-adsystem.com", "moatads.com",
-      "scorecardresearch.com", "quantserve.com", "yieldmo.com", "teads.tv",
-      "3lift.com", "sharethrough.com", "triplelift.com", "smaato.net", "inmobi.com",
-      "unityads.unity3d.com", "applovin.com", "vungle.com", "ironsrc.com", "chartboost.com",
-      "coinhive.com", "coin-hive.com", "jsecoin.com", "minero.cc",
-      "imasdk.googleapis.com", "spotxchange.com", "springserve.com", "lkqd.net",
-      "vidazoo.com", "aniview.com", "connatix.com", "reklamstore.com", "adspyglass.com",
-      "trafficforce.com", "popunderjs.com", "onclickperformance.com", "dolohen.com",
-      "wpadmngr.com", "adxadserv.com", "jads.co", "bebi.com", "dtscout.com",
-      "pushwhy.com", "notifpush.com"
-    )
-
-    private val DEFAULT_TRACKER_DOMAINS = setOf(
-      "google-analytics.com", "googletagmanager.com", "analytics.google.com",
-      "connect.facebook.net", "pixel.facebook.com", "analytics.tiktok.com",
-      "ads-twitter.com", "analytics.twitter.com", "bat.bing.com",
-      "hotjar.com", "fullstory.com", "mixpanel.com", "segment.io", "segment.com",
-      "amplitude.com", "sentry.io", "newrelic.com", "bugsnag.com",
-      "branch.io", "appsflyer.com", "adjust.com", "kochava.com", "clarity.ms",
-      "omtrdc.net", "demdex.net", "krxd.net", "bluekai.com", "rlcdn.com", "tapad.com"
-    )
-
-    private val DEFAULT_AD_URL_PATTERNS = listOf(
-      "/pagead/", "/adserver", "/adserve", "/adframe", "/adbanner", "/popunder",
-      "/pop.js", "/pu.js", "/pop.php", "/popup", "popunder.js", "/afu.php",
-      "/adredirect", "/aclick", "/vast.xml", "/vast?", "/vpaid", "/preroll",
-      "ima3.js", "/clicktrack", "zoneid=", "googlesyndication", "doubleclick",
-      "/pixel.gif", "/beacon?", "analytics.js", "gtag/js", "fbevents.js"
-    )
-
-    private val POPUP_URL_PATTERNS = listOf(
-      "popunder", "/pop.js", "/pu.js", "/pop.php", "/popup", "/afu.php",
-      "/adredirect", "/redirect.php", "/go.php", "/out.php", "/clicktrack",
-      "popads", "popcash", "propeller", "onclk", "adsterra", "admaven", "magsrv",
-      "realsrv", "exoclick", "exosrv", "tsyndicate", "clickadu", "monetag",
-      "adspyglass", "wpadmngr", "dolohen"
-    )
-
-    private val SUSPICIOUS_REDIRECT_PARAMS = listOf(
-      "zoneid=", "clickid=", "click_id=", "subid=", "sub_id=", "aff_id=", "aff_sub=",
-      "bannerid=", "campaignid=", "offer_id=", "partner_id=", "pub_id=", "adurl=",
-      "pop=", "clk=", "utm_medium=cpc"
-    )
-
-    private val DEFAULT_COSMETIC_SELECTORS = listOf(
-      "ins.adsbygoogle",
-      "[data-google-query-id]",
-      "[id^='google_ads_']",
-      "[id^='div-gpt-ad']",
-      "[data-ad-slot]",
-      "[data-ad-unit]",
-      "[data-ad-client]",
-      "[class*='adsbygoogle']",
-      ".ad-banner",
-      ".ad-container",
-      ".ad-wrapper",
-      ".ad-slot",
-      ".ad-placeholder",
-      ".ad-leaderboard",
-      ".ad-sidebar",
-      ".ad-sticky",
-      ".sticky-ad",
-      ".floating-ad",
-      ".ad-overlay",
-      "#ad-overlay",
-      "[class*='overlay-ad']",
-      "[id*='overlay-ad']",
-      "[class*='video-ad']",
-      "[class*='vast-']",
-      "[id*='vast-']",
-      ".jw-ad",
-      ".vjs-ad-control-bar",
-      "div[id*='popunder']",
-      "div[class*='popunder']",
-      "iframe[src*='doubleclick']",
-      "iframe[src*='googlesyndication']",
-      "iframe[src*='popads']",
-      "iframe[src*='exoclick']",
-      "iframe[src*='adsterra']",
-      "iframe[src*='magsrv']",
-      "iframe[src*='tsyndicate']",
-      ".taboola-widget",
-      "[id^='taboola-']",
-      ".OUTBRAIN",
-      "[data-widget-id*='outbrain']",
-      ".mgbox",
-      ".sponsored-content",
-      ".cookie-consent-banner",
-      "#onetrust-banner-sdk",
-      ".fc-consent-root",
-      ".qc-cmp2-container",
-      ".app-install-banner",
-      "[aria-label='Advertisement']",
-      "[aria-label='Sponsored']"
-    )
-
-    private val DEFAULT_PROCEDURAL_RULES = listOf(
-      ProceduralCosmeticRule(
-        baseSelector = "div, aside, section",
-        hasTextPattern = "disable your ad ?blocker|turn off ad ?block|please disable adblock|ad ?blocker detected",
-        hasTextIgnoreCase = true,
-        upwardSteps = 2,
-        upwardSelector = "[class*='modal'], [class*='overlay'], [class*='backdrop'], [id*='adblock']",
-        removeNode = false,
-        includeDomains = emptySet(),
-        excludeDomains = emptySet()
-      )
-    )
-
-    private fun buildCombinedShieldJs(
-      popupGuardEnabled: Boolean,
-      layoutCollapseEnabled: Boolean,
-      proceduralRulesJson: String
-    ): String {
-      return """
-      (function installUdmShield(doc, win) {
-        try {
-          doc = doc || document;
-          win = win || window;
-          if (!doc || !win) return;
-
-          win.__udmShieldCfg = {
-            popupGuard: ${if (popupGuardEnabled) "true" else "false"},
-            layoutCollapse: ${if (layoutCollapseEnabled) "true" else "false"},
-            procedural: $proceduralRulesJson
-          };
-
-          if (win.__udmShieldInstalled) {
-            if (win.__udmEnsurePopupHooks) win.__udmEnsurePopupHooks();
-            if (win.__udmScheduleCollapse) win.__udmScheduleCollapse(null, true);
-            return;
-          }
-
-          var adPattern = /(popunder|popads|popcash|propeller|onclk|adsterra|admaven|magsrv|realsrv|exoclick|exosrv|tsyndicate|clickadu|monetag|doubleclick|googlesyndication|googleadservices|adnxs|taboola|outbrain|mgid|criteo|pubmatic|rubicon|openx|adspyglass|wpadmngr|dolohen|afu\.php|zoneid=|clickid=|click_id=|subid=|aff_id=|offer_id=|\/pagead\/|\/adserver|\/adframe|\/pop\.js|\/pu\.js|\/pop\.php|\/vast|\/vpaid|\/preroll)/i;
-          var adTokenRe = /(^|[-_\s])(ad|ads|advert|advertisement|adslot|ad-slot|ad-box|ad-unit|ad-wrap|ad-wrapper|ad-banner|banner-ad|ad-container|ad-placeholder|adsbygoogle|gpt-ad|taboola|outbrain|mgid|sponsored-ad|promo-ad|sticky-ad|floating-ad|popunder|anti-adblock|adb-modal|adb-overlay)([-_\s]|${'$'})/i;
-          var authPayRe = /(login|signin|sign-in|oauth|checkout|payment|stripe|paypal|billing|card-number|password|recaptcha)/i;
-          var adTextLabelRe = /^(advertisement|sponsored|sponsored content|promoted|ad|ads|publicidad|anzeige)${'$'}/i;
-          var iabAdSizes = {
-            '300x250':1, '300x600':1, '728x90':1, '320x50':1, '320x100':1,
-            '160x600':1, '970x90':1, '970x250':1, '250x250':1, '468x60':1, '336x280':1
-          };
-
-          var blockedUrlSet = {};
-          var blockedHostSet = {};
-          var evaluatedSet = (typeof WeakSet !== 'undefined') ? new WeakSet() : null;
-          var pendingNodes = [];
-          var fullPassQueued = false;
-          var collapseTimer = null;
-          var rafPending = false;
-          var docObserver = null;
-
-          win.__udmNotifyBlockedUrl = function(rawUrl) {
-            try {
-              if (!rawUrl) return;
-              var s = String(rawUrl);
-              blockedUrlSet[s] = 1;
-              blockedUrlSet[s.split('#')[0]] = 1;
-              try {
-                var parsed = new URL(s);
-                blockedHostSet[parsed.hostname.toLowerCase()] = 1;
-              } catch(e) {}
-              if (win.__udmShieldCfg && win.__udmShieldCfg.layoutCollapse) {
-                scheduleNodeBatchCollapse(null, true);
-              }
-            } catch(e) {}
-          };
-
-          function notifyBlocked(url) {
-            try {
-              if (window.UdmBridge && window.UdmBridge.onPopupBlocked) {
-                window.UdmBridge.onPopupBlocked(String(url || ''));
-              }
-            } catch(e) {}
-          }
-
-          function isUrlMarkedBlocked(src) {
-            if (!src) return false;
-            var s = String(src);
-            if (blockedUrlSet[s] || blockedUrlSet[s.split('#')[0]]) return true;
-            if (adPattern.test(s)) return true;
-            try {
-              var h = new URL(s, win.location ? win.location.href : undefined).hostname.toLowerCase();
-              if (blockedHostSet[h]) return true;
-            } catch(e) {}
-            return false;
-          }
-
-          function isExternalUrl(url) {
-            if (!url || url.indexOf('http') !== 0) return false;
-            try {
-              var host = new URL(url).hostname.toLowerCase();
-              var cur = (win.location && win.location.hostname || '').toLowerCase();
-              return host && cur && host !== cur && !host.endsWith('.' + cur) && !cur.endsWith('.' + host);
-            } catch(e) { return false; }
-          }
-
-          function isLegitPlayerControl(el) {
-            if (!el || el.nodeType !== 1) return false;
-            var tag = el.tagName;
-            if (tag === 'VIDEO' || tag === 'AUDIO' || tag === 'INPUT' || tag === 'FORM') return true;
-            if (tag === 'A') return false;
-            if (tag === 'BUTTON' || (el.getAttribute && el.getAttribute('role') === 'button')) {
-              var cls = (el.className && typeof el.className === 'string') ? el.className.toLowerCase() : '';
-              if (cls.indexOf('ad-') !== -1 || cls.indexOf('pop') !== -1 || cls.indexOf('close-ad') !== -1) return false;
-              return true;
-            }
-            if (el.closest && el.closest('button, .vjs-control-bar, .vjs-big-play-button, .vjs-play-control, .vjs-fullscreen-control, .jw-controls, .jw-icon, .plyr__controls, .plyr__control, .ytp-button, .ytp-chrome-bottom')) {
-              return true;
-            }
-            if (el.querySelector && el.querySelector('video, audio')) return true;
-            return false;
-          }
-
-          function hasProtectedContent(el) {
-            if (!el || el.nodeType !== 1) return true;
-            var tag = el.tagName;
-            if (tag === 'HTML' || tag === 'BODY' || tag === 'MAIN' || tag === 'NAV' ||
-                tag === 'FORM' || tag === 'VIDEO' || tag === 'AUDIO' || tag === 'INPUT' ||
-                tag === 'TEXTAREA' || tag === 'SELECT') {
-              return true;
-            }
-            var role = (el.getAttribute && el.getAttribute('role')) || '';
-            if (role === 'navigation' || role === 'main') return true;
-            var elIdLower = (el.id || '').toLowerCase();
-            if (elIdLower === 'app' || elIdLower === 'root' || elIdLower === '__next' ||
-                elIdLower === 'main' || elIdLower === 'content' || elIdLower === 'page') {
-              return true;
-            }
-            var clsId = ((typeof el.className === 'string' ? el.className : '') + ' ' + (el.id || '')).toLowerCase();
-            if (authPayRe.test(clsId) && !adTokenRe.test(clsId)) return true;
-
-            if (el.querySelector) {
-              if (el.querySelector('video, audio, form, input[type="password"], nav, .video-js, .jwplayer, .plyr, #movie_player, .html5-video-player')) {
-                return true;
-              }
-              var iframes = el.querySelectorAll('iframe');
-              for (var i = 0; i < iframes.length; i++) {
-                var ifr = iframes[i];
-                if (ifr.getAttribute('data-udm-collapsed') === '1') continue;
-                var isrc = (ifr.getAttribute('src') || ifr.src || '').toLowerCase();
-                if (isrc && !isUrlMarkedBlocked(isrc) && isrc !== 'about:blank' &&
-                    (isrc.indexOf('youtube.com/embed') !== -1 || isrc.indexOf('vimeo.com') !== -1 ||
-                     isrc.indexOf('dailymotion') !== -1 || isrc.indexOf('player') !== -1 ||
-                     isrc.indexOf('stripe') !== -1 || isrc.indexOf('captcha') !== -1)) {
-                  return true;
-                }
-              }
-            }
-
-            var txt = (el.textContent || '').trim();
-            if (txt.length > 48 && !adTextLabelRe.test(txt)) {
-              // Reject protecting only if explicitly identified anti-adblock modal
-              if (el.getAttribute && el.getAttribute('data-udm-antiadb') === '1') return false;
-              return true;
-            }
-            return false;
-          }
-
-          function isElementCollapsedOrEmpty(node) {
-            if (!node) return true;
-            if (node.nodeType === 3) {
-              var t = (node.textContent || '').trim();
-              return t.length === 0 || adTextLabelRe.test(t);
-            }
-            if (node.nodeType !== 1) return true;
-            var tag = node.tagName;
-            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'LINK' || tag === 'META') return true;
-            if (node.getAttribute && node.getAttribute('data-udm-collapsed') === '1') return true;
-            var st = win.getComputedStyle ? win.getComputedStyle(node) : null;
-            if (st && (st.display === 'none' || st.visibility === 'hidden')) return true;
-            if (node.offsetWidth === 0 && node.offsetHeight === 0 && !node.querySelector('video, audio, input, form')) {
-              return true;
-            }
-            var t2 = (node.textContent || '').trim();
-            if (t2.length > 0 && adTextLabelRe.test(t2) && !node.querySelector('img:not([data-udm-collapsed]), video, iframe:not([data-udm-collapsed])')) {
-              return true;
-            }
-            return false;
-          }
-
-          function hasDirectMeaningfulText(el) {
-            for (var c = el.firstChild; c; c = c.nextSibling) {
-              if (c.nodeType === 3) {
-                var txt = (c.textContent || '').trim();
-                if (txt.length > 0 && !adTextLabelRe.test(txt)) return true;
-              }
-            }
-            return false;
-          }
-
-          function collapseNode(el, reason) {
-            if (!el || el.nodeType !== 1 || el.getAttribute('data-udm-collapsed') === '1') return false;
-            if (el.tagName === 'HTML' || el.tagName === 'BODY') return false;
-            if (hasProtectedContent(el) && el.getAttribute('data-udm-antiadb') !== '1') return false;
-
-            el.setAttribute('data-udm-collapsed', '1');
-            el.setAttribute('data-udm-reason', String(reason || 'ad'));
-            el.classList.add('udm-ad-collapsed');
-            if (el.style) {
-              el.style.setProperty('display', 'none', 'important');
-              el.style.setProperty('height', '0', 'important');
-              el.style.setProperty('min-height', '0', 'important');
-              el.style.setProperty('margin', '0', 'important');
-              el.style.setProperty('padding', '0', 'important');
-            }
-            return true;
-          }
-
-          function collapseParentChain(startEl) {
-            var cur = startEl ? startEl.parentElement : null;
-            var depth = 0;
-            while (cur && depth < 5) {
-              var tag = cur.tagName;
-              if (tag === 'HTML' || tag === 'BODY' || tag === 'MAIN' || tag === 'ARTICLE' ||
-                  tag === 'NAV' || tag === 'FORM' || tag === 'HEADER') {
-                break;
-              }
-              if (hasProtectedContent(cur)) break;
-              if (hasDirectMeaningfulText(cur)) break;
-
-              var allChildrenCollapsed = true;
-              var kids = cur.children;
-              for (var i = 0; i < kids.length; i++) {
-                if (!isElementCollapsedOrEmpty(kids[i])) {
-                  allChildrenCollapsed = false;
-                  break;
-                }
-              }
-              if (!allChildrenCollapsed) break;
-
-              // Only collapse structural wrapper if it either carries ad signals or has reserved empty height
-              var clsId = (typeof cur.className === 'string' ? cur.className : '') + ' ' + (cur.id || '');
-              var rect = cur.getBoundingClientRect ? cur.getBoundingClientRect() : null;
-              var hasReservedBox = rect && rect.height >= 20 && (rect.height <= 450 || adTokenRe.test(clsId));
-              var isWrapper = adTokenRe.test(clsId) || cur.hasAttribute('data-ad-slot') ||
-                cur.hasAttribute('data-google-query-id') || cur.hasAttribute('data-ad-unit') ||
-                tag === 'ASIDE' || tag === 'INS' || hasReservedBox;
-
-              if (!isWrapper) break;
-              collapseNode(cur, 'empty-ad-parent');
-              cur = cur.parentElement;
-              depth++;
-            }
-          }
-
-          function unlockBodyScrollIfAntiAdblock(el) {
-            try {
-              var st = win.getComputedStyle(el);
-              if (st && (st.position === 'fixed' || st.zIndex >= 500)) {
-                doc.documentElement && doc.documentElement.classList.add('udm-antiadb-unlock');
-                doc.body && doc.body.classList.add('udm-antiadb-unlock');
-              }
-            } catch(e) {}
-          }
-
-          function isConfirmedEmptyAdIframe(iframe) {
-            var src = iframe.getAttribute('src') || iframe.src || '';
-            var dataSrc = iframe.getAttribute('data-src') || '';
-            if (isUrlMarkedBlocked(src) || isUrlMarkedBlocked(dataSrc)) return true;
-
-            var clsId = (typeof iframe.className === 'string' ? iframe.className : '') + ' ' + (iframe.id || '') + ' ' + (iframe.name || '');
-            var hasAdAttr = adTokenRe.test(clsId) || (iframe.id && iframe.id.indexOf('google_ads_') === 0);
-            var r = iframe.getBoundingClientRect ? iframe.getBoundingClientRect() : { width: 0, height: 0 };
-            var sizeKey = Math.round(r.width) + 'x' + Math.round(r.height);
-            var isIabSlot = !!iabAdSizes[sizeKey];
-
-            // Same-origin or about:blank empty iframe (e.g. our blocked 200 OK empty body!)
-            var isEmptyDoc = false;
-            try {
-              if (iframe.contentDocument && iframe.contentDocument.body) {
-                var body = iframe.contentDocument.body;
-                if (body.children.length === 0 && (body.textContent || '').trim().length === 0) {
-                  isEmptyDoc = true;
-                }
-              }
-            } catch(e) {
-              // Cross-origin: only collapse if ad src or explicitly inside an ad slot & unloaded
-            }
-            if (isEmptyDoc && (hasAdAttr || isIabSlot || !src || src === 'about:blank')) {
-              // Verify parent or iframe carries at least one ad hint before hiding empty about:blank
-              var pCls = iframe.parentElement ? ((typeof iframe.parentElement.className === 'string' ? iframe.parentElement.className : '') + ' ' + (iframe.parentElement.id || '')) : '';
-              if (hasAdAttr || isIabSlot || adTokenRe.test(pCls)) return true;
-            }
-            return false;
-          }
-
-          function evaluateSingleCandidate(el) {
-            if (!el || el.nodeType !== 1) return;
-            if (el.tagName === 'HTML' || el.tagName === 'BODY' || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') return;
-
-            var alreadyHiddenByCss = false;
-            try {
-              var st = win.getComputedStyle(el);
-              alreadyHiddenByCss = st && st.display === 'none';
-            } catch(e) {}
-
-            // Case 1: Already hidden by injected cosmetic CSS rules -> ensure parents collapse too
-            if (alreadyHiddenByCss) {
-              if (el.getAttribute('data-udm-collapsed') !== '1') {
-                el.setAttribute('data-udm-collapsed', '1');
-                collapseParentChain(el);
-              }
-              return;
-            }
-
-            if (evaluatedSet && evaluatedSet.has(el) && el.tagName !== 'IFRAME') return;
-            if (evaluatedSet) evaluatedSet.add(el);
-
-            var tag = el.tagName;
-            if (tag === 'IFRAME') {
-              var src = el.getAttribute('src') || el.src || '';
-              if (isConfirmedEmptyAdIframe(el)) {
-                if (collapseNode(el, src || 'empty-ad-iframe')) {
-                  collapseParentChain(el);
-                }
-                return;
-              }
-              try {
-                if (win.__udmShieldCfg.popupGuard && el.contentDocument && el.contentWindow) {
-                  installUdmShield(el.contentDocument, el.contentWindow);
-                }
-              } catch(err) {}
-              return;
-            }
-
-            if (tag === 'IMG' || tag === 'EMBED' || tag === 'OBJECT') {
-              var mSrc = el.getAttribute('src') || el.getAttribute('data') || '';
-              if (isUrlMarkedBlocked(mSrc)) {
-                if (collapseNode(el, mSrc)) collapseParentChain(el);
-              }
-              return;
-            }
-
-            if (tag === 'INS') {
-              var cls = (typeof el.className === 'string' ? el.className : '');
-              if (cls.indexOf('adsbygoogle') !== -1 || el.hasAttribute('data-ad-client') || el.hasAttribute('data-ad-slot')) {
-                var emptyIns = !el.querySelector('iframe:not([data-udm-collapsed])') || (el.textContent || '').trim().length === 0;
-                if (emptyIns && collapseNode(el, 'empty-adsbygoogle')) {
-                  collapseParentChain(el);
-                }
-              }
-              return;
-            }
-
-            var elClsId = ((typeof el.className === 'string' ? el.className : '') + ' ' + (el.id || '')).trim();
-            var hasExplicitAdMeta = adTokenRe.test(elClsId) || el.hasAttribute('data-ad-slot') ||
-              el.hasAttribute('data-google-query-id') || el.hasAttribute('data-ad-unit') ||
-              (el.getAttribute && (el.getAttribute('aria-label') === 'Advertisement' || el.getAttribute('aria-label') === 'Sponsored'));
-
-            if (hasExplicitAdMeta && !hasProtectedContent(el)) {
-              var r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-              var sizeKey = r ? (Math.round(r.width) + 'x' + Math.round(r.height)) : '';
-              var allKidsEmpty = true;
-              for (var k = 0; k < el.children.length; k++) {
-                if (!isElementCollapsedOrEmpty(el.children[k])) { allKidsEmpty = false; break; }
-              }
-              var txt = (el.textContent || '').trim();
-              if (allKidsEmpty && (txt.length === 0 || adTextLabelRe.test(txt) || iabAdSizes[sizeKey])) {
-                if (collapseNode(el, 'ad-slot-placeholder')) {
-                  collapseParentChain(el);
-                }
-              }
-            }
-          }
-
-          function runProceduralRules() {
-            var rules = (win.__udmShieldCfg && win.__udmShieldCfg.procedural) || [];
-            if (!rules.length) return;
-            for (var r = 0; r < rules.length; r++) {
-              var rule = rules[r];
-              try {
-                var matches = doc.querySelectorAll(rule.sel);
-                var limit = Math.min(matches.length, 60);
-                var rx = rule.text ? new RegExp(rule.text, rule.ic ? 'i' : '') : null;
-                for (var m = 0; m < limit; m++) {
-                  var node = matches[m];
-                  if (!node || node.getAttribute('data-udm-collapsed') === '1') continue;
-                  if (rx && !rx.test((node.textContent || '').trim())) continue;
-                  var target = node;
-                  if (rule.upSel && node.closest) {
-                    var anc = node.closest(rule.upSel);
-                    if (anc) target = anc;
-                  } else if (rule.upN > 0) {
-                    for (var s = 0; s < rule.upN && target && target.parentElement; s++) {
-                      target = target.parentElement;
-                    }
-                  }
-                  if (!target || target === doc.body || target === doc.documentElement) continue;
-                  if (rx && /ad ?block/i.test(rule.text)) {
-                    target.setAttribute('data-udm-antiadb', '1');
-                    unlockBodyScrollIfAntiAdblock(target);
-                  }
-                  if (!hasProtectedContent(target) || target.getAttribute('data-udm-antiadb') === '1') {
-                    if (rule.rm && target.parentElement) {
-                      target.parentElement.removeChild(target);
-                    } else if (collapseNode(target, 'procedural-rule')) {
-                      collapseParentChain(target);
-                    }
-                  }
-                }
-              } catch(e) {}
-            }
-          }
-
-          // --- Popup & Overlay Clickjack Protection (only when popupGuard == true) ---
-          var lastTrustedTapAt = 0;
-          var origWindowOpen = (typeof win.open === 'function') ? win.open.bind(win) : null;
-
-          function isSameSiteUrl(url) {
-            if (!url) return true;
-            try {
-              var resolved = new URL(String(url), win.location ? win.location.href : undefined);
-              if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return true;
-              var host = resolved.hostname.toLowerCase();
-              var cur = (win.location && win.location.hostname || '').toLowerCase();
-              if (!host || !cur) return true;
-              return host === cur || host.endsWith('.' + cur) || cur.endsWith('.' + host);
-            } catch(e) { return false; }
-          }
-
-          function installPopupHooksOnce() {
-            if (win.__udmPopupHooksInstalled) return;
-            if (!win.__udmShieldCfg || !win.__udmShieldCfg.popupGuard) return;
-            win.__udmPopupHooksInstalled = true;
-
-            win.open = function(url, target, features) {
-              var strUrl = String(url || '').trim();
-              if (!win.__udmShieldCfg || !win.__udmShieldCfg.popupGuard) {
-                return origWindowOpen ? origWindowOpen.apply(win, arguments) : null;
-              }
-              if (!strUrl || strUrl === 'about:blank' || adPattern.test(strUrl)) {
-                notifyBlocked(strUrl || 'about:blank');
-                return {
-                  closed: true,
-                  focus: function() {}, blur: function() {}, close: function() {}, postMessage: function() {},
-                  document: { write: function() {}, open: function() {}, close: function() {} },
-                  location: { href: strUrl, replace: function() {}, assign: function() {} }
-                };
-              }
-              var recentUserTap = (Date.now() - lastTrustedTapAt) <= 1500;
-              if (recentUserTap && (isSameSiteUrl(strUrl) || origWindowOpen)) {
-                return origWindowOpen ? origWindowOpen.apply(win, arguments) : null;
-              }
-              notifyBlocked(strUrl);
-              return {
-                closed: true,
-                focus: function() {}, blur: function() {}, close: function() {}, postMessage: function() {},
-                document: { write: function() {}, open: function() {}, close: function() {} },
-                location: { href: strUrl, replace: function() {}, assign: function() {} }
-              };
-            };
-
-            if (win.HTMLAnchorElement && win.HTMLAnchorElement.prototype) {
-              var origAnchorClick = win.HTMLAnchorElement.prototype.click;
-              win.HTMLAnchorElement.prototype.click = function() {
-                if (win.__udmShieldCfg && win.__udmShieldCfg.popupGuard) {
-                  var href = this.href || '';
-                  var target = (this.target || '').toLowerCase();
-                  var recentUserTap = (Date.now() - lastTrustedTapAt) <= 1500;
-                  if (adPattern.test(href) || (target === '_blank' && !recentUserTap)) {
-                    notifyBlocked(href);
-                    return;
-                  }
-                }
-                return origAnchorClick.apply(this, arguments);
-              };
-            }
-
-            doc.addEventListener('pointerdown', guardEvent, true);
-            doc.addEventListener('touchstart', guardEvent, true);
-            doc.addEventListener('mousedown', guardEvent, true);
-            doc.addEventListener('click', guardEvent, true);
-          }
-
-          function overlapsVideo(rect, srcEl) {
-            if (!rect || rect.width < 40 || rect.height < 30) return false;
-            var videos = doc.querySelectorAll('video');
-            for (var i = 0; i < videos.length; i++) {
-              var vid = videos[i];
-              if (srcEl && ((srcEl.contains && srcEl.contains(vid)) || (vid.contains && vid.contains(srcEl)))) continue;
-              var vr = vid.getBoundingClientRect();
-              if (vr.width < 120 || vr.height < 70) continue;
-              var ix = Math.max(0, Math.min(rect.right, vr.right) - Math.max(rect.left, vr.left));
-              var iy = Math.max(0, Math.min(rect.bottom, vr.bottom) - Math.max(rect.top, vr.top));
-              if (ix * iy >= (vr.width * vr.height) * 0.35) return true;
-            }
-            return false;
-          }
-
-          function isClickjackOverlay(el) {
-            if (!el || el.nodeType !== 1) return false;
-            var tag = el.tagName;
-            if (tag === 'BODY' || tag === 'HTML' || isLegitPlayerControl(el)) return false;
-            var parentAnchor = el.closest ? el.closest('a[href]') : null;
-            if (parentAnchor && !adPattern.test(parentAnchor.href || '') && isSameSiteUrl(parentAnchor.href || '')) {
-              return false;
-            }
-            var st = win.getComputedStyle(el);
-            if (!st || st.pointerEvents === 'none' || st.display === 'none' || st.visibility === 'hidden') return false;
-            var pos = st.position;
-            if (pos !== 'fixed' && pos !== 'absolute') return false;
-            var r = el.getBoundingClientRect();
-            var vw = win.innerWidth || 360;
-            var vh = win.innerHeight || 640;
-            var coversViewport = r.width >= vw * 0.65 && r.height >= vh * 0.50;
-            var coversVideo = overlapsVideo(r, el);
-            if (!coversViewport && !coversVideo) return false;
-
-            var opacity = parseFloat(st.opacity);
-            var isTransparent = opacity <= 0.15 || st.backgroundColor === 'rgba(0, 0, 0, 0)' || st.backgroundColor === 'transparent';
-            var textLen = (el.innerText || '').trim().length;
-            var hasUiChild = el.querySelector && el.querySelector('svg, img, canvas, button, input');
-            if (tag === 'A') {
-              var href = el.href || '';
-              if (adPattern.test(href) || (isExternalUrl(href) && (coversViewport || (coversVideo && textLen === 0)))) return true;
-            }
-            if ((tag === 'DIV' || tag === 'SPAN') && textLen === 0 && !hasUiChild && isTransparent) {
-              var z = parseInt(st.zIndex, 10);
-              if ((coversVideo && z >= 20) || z >= 999) return true;
-            }
-            return false;
-          }
-
-          function guardEvent(ev) {
-            if (ev.isTrusted) {
-              lastTrustedTapAt = Date.now();
-            }
-            if (!win.__udmShieldCfg || !win.__udmShieldCfg.popupGuard) return;
-            try {
-              var target = ev.target;
-              var anchor = target && target.closest ? target.closest('a') : null;
-              if (anchor) {
-                var href = anchor.href || '';
-                var ast = win.getComputedStyle ? win.getComputedStyle(anchor) : null;
-                var isFloating = ast && (ast.position === 'fixed' || ast.position === 'absolute');
-                var ar = isFloating ? anchor.getBoundingClientRect() : null;
-                var isVideoOverlayLink = isFloating && isExternalUrl(href) && overlapsVideo(ar, anchor) && (anchor.innerText || '').trim().length === 0;
-                var isSyntheticBlank = !ev.isTrusted && (anchor.target || '').toLowerCase() === '_blank' && isExternalUrl(href);
-                if (isSyntheticBlank || adPattern.test(href) || isVideoOverlayLink) {
-                  ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
-                  collapseNode(anchor, href);
-                  notifyBlocked(href);
-                  return;
-                }
-                if ((anchor.target || '').toLowerCase() === '_blank' && isSameSiteUrl(href)) {
-                  anchor.removeAttribute('target');
-                }
-              }
-              if (target && isClickjackOverlay(target)) {
-                ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
-                collapseNode(target, 'overlay-click');
-                notifyBlocked('overlay-click');
-                return;
-              }
-            } catch(e) {}
-          }
-
-          function sweepTargetedCandidates(roots) {
-            var cfg = win.__udmShieldCfg || {};
-            if (cfg.layoutCollapse) {
-              var selector = 'iframe, ins, img[src], aside, [id*="ad"], [class*="ad"], [data-ad-slot], [data-ad-unit], [data-ad-client], [data-google-query-id], [aria-label="Advertisement"], [aria-label="Sponsored"]';
-              if (roots && roots.length > 0) {
-                for (var r = 0; r < roots.length; r++) {
-                  var root = roots[r];
-                  if (!root || root.nodeType !== 1) continue;
-                  evaluateSingleCandidate(root);
-                  if (root.querySelectorAll) {
-                    var sub = root.querySelectorAll(selector);
-                    for (var i = 0; i < sub.length; i++) evaluateSingleCandidate(sub[i]);
-                  }
-                }
-              } else {
-                var all = doc.querySelectorAll(selector);
-                for (var j = 0; j < all.length; j++) evaluateSingleCandidate(all[j]);
-                runProceduralRules();
-              }
-            }
-
-            if (cfg.popupGuard) {
-              var overlays = doc.querySelectorAll('a[target="_blank"], div[style*="z-index"], div[style*="position: fixed"], div[style*="position:fixed"], iframe[src]');
-              for (var k = 0; k < overlays.length; k++) {
-                var el = overlays[k];
-                if (el.tagName === 'A') {
-                  var href = el.href || '';
-                  if (adPattern.test(href)) {
-                    collapseNode(el, href);
-                    notifyBlocked(href);
-                  } else if ((el.target || '').toLowerCase() === '_blank') {
-                    el.removeAttribute('target');
-                  }
-                } else if (isClickjackOverlay(el)) {
-                  collapseNode(el, 'clickjack-overlay');
-                  notifyBlocked('clickjack-overlay');
-                }
-              }
-            }
-          }
-
-          function scheduleNodeBatchCollapse(addedNodes, fullCandidatePass) {
-            if (fullCandidatePass) {
-              fullPassQueued = true;
-              pendingNodes.length = 0;
-            } else if (!fullPassQueued && addedNodes) {
-              for (var i = 0; i < addedNodes.length && pendingNodes.length < 120; i++) {
-                if (addedNodes[i] && addedNodes[i].nodeType === 1) pendingNodes.push(addedNodes[i]);
-              }
-            }
-            if (collapseTimer || rafPending) return;
-            collapseTimer = win.setTimeout(function() {
-              collapseTimer = null;
-              rafPending = true;
-              win.requestAnimationFrame(function() {
-                rafPending = false;
-                var doFull = fullPassQueued;
-                fullPassQueued = false;
-                var batch = pendingNodes.splice(0, 120);
-                if (doFull || batch.length > 0) {
-                  sweepTargetedCandidates(doFull ? null : batch);
-                }
-              });
-            }, 90);
-          }
-
-          function attachObserverOnce() {
-            var root = doc.documentElement || doc.body;
-            if (docObserver || !root || !win.MutationObserver) return;
-            docObserver = new win.MutationObserver(function(mutations) {
-              var collected = [];
-              var fullNeeded = false;
-              for (var i = 0; i < mutations.length; i++) {
-                var m = mutations[i];
-                if (m.type === 'childList') {
-                  for (var j = 0; j < m.addedNodes.length; j++) {
-                    var n = m.addedNodes[j];
-                    if (n.nodeType === 1 && n.tagName !== 'SCRIPT' && n.tagName !== 'STYLE') {
-                      collected.push(n);
-                    }
-                  }
-                } else if (m.type === 'attributes' && m.target && m.target.nodeType === 1) {
-                  collected.push(m.target);
-                }
-              }
-              if (collected.length > 0) {
-                scheduleNodeBatchCollapse(collected, fullNeeded);
-              }
-            });
-            docObserver.observe(root, {
-              childList: true,
-              subtree: true,
-              attributes: true,
-              attributeFilter: ['src', 'class', 'id', 'style']
-            });
-          }
-
-          function cleanupLifecycle() {
-            try {
-              if (collapseTimer) { win.clearTimeout(collapseTimer); collapseTimer = null; }
-              if (docObserver) { docObserver.disconnect(); docObserver = null; }
-            } catch(e) {}
-          }
-
-          win.__udmShieldInstalled = true;
-          win.__udmEnsurePopupHooks = installPopupHooksOnce;
-          win.__udmScheduleCollapse = scheduleNodeBatchCollapse;
-
-          installPopupHooksOnce();
-          attachObserverOnce();
-          sweepTargetedCandidates(null);
-
-          doc.addEventListener('DOMContentLoaded', function() {
-            attachObserverOnce();
-            sweepTargetedCandidates(null);
-          }, { once: true });
-
-          win.addEventListener('load', function() {
-            attachObserverOnce();
-            sweepTargetedCandidates(null);
-            win.setTimeout(function() { sweepTargetedCandidates(null); }, 650);
-            win.setTimeout(function() { sweepTargetedCandidates(null); }, 1800);
-          }, { once: true });
-
-          win.addEventListener('pagehide', cleanupLifecycle, { once: true });
-          win.addEventListener('beforeunload', cleanupLifecycle, { once: true });
-        } catch(e) {}
-      })(document, window);
-      """.trimIndent()
-    }
-
-    const val GPC_HEADER_NAME = "Sec-GPC"
-    const val GPC_HEADER_VALUE = "1"
-
-    private val TRACKING_QUERY_PARAMS = setOf(
-      "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id",
-      "utm_source_platform", "utm_creative_format", "utm_marketing_tactic",
-      "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid",
-      "mc_cid", "mc_eid", "igshid", "si", "_hsenc", "_hsmi", "mkt_tok",
-      "vero_conv", "vero_id", "oly_enc_id", "oly_anon_id", "spm", "scm",
-      "ref_src", "ref_url", "_ga", "_gl", "wickedid", "twclid"
-    )
-
-    private val PROTECTED_AUTH_PARAMS = setOf(
-      "code", "state", "nonce", "token", "access_token", "id_token", "client_id",
-      "redirect_uri", "sig", "signature", "expires", "policy", "key", "auth",
-      "checkout", "session", "session_id", "payment_intent"
-    )
-
-    fun stripTrackingParameters(rawUrl: String): String {
-      if (!rawUrl.startsWith("http://", true) && !rawUrl.startsWith("https://", true)) return rawUrl
-      val qIdx = rawUrl.indexOf('?')
-      if (qIdx < 0) return rawUrl
-
-      val host = PublicSuffixHelper.extractHost(rawUrl)
-      if (host != null && TRUSTED_AUTH_PAYMENT_DOMAINS.any { host == it || host.endsWith(".$it") }) {
-        return rawUrl
-      }
-
-      val hashIdx = rawUrl.indexOf('#', startIndex = qIdx)
-      val prefix = rawUrl.substring(0, qIdx)
-      val query = if (hashIdx >= 0) rawUrl.substring(qIdx + 1, hashIdx) else rawUrl.substring(qIdx + 1)
-      val fragment = if (hashIdx >= 0) rawUrl.substring(hashIdx) else ""
-      if (query.isEmpty()) return rawUrl
-
-      val parts = query.split('&').filter { it.isNotEmpty() }
-      val kept = ArrayList<String>(parts.size)
-      var removedAny = false
-      for (part in parts) {
-        val eqIdx = part.indexOf('=')
-        val key = (if (eqIdx >= 0) part.substring(0, eqIdx) else part).lowercase()
-        if (key in TRACKING_QUERY_PARAMS && key !in PROTECTED_AUTH_PARAMS) {
-          removedAny = true
-        } else {
-          kept.add(part)
-        }
-      }
-      if (!removedAny) return rawUrl
-      return if (kept.isEmpty()) "$prefix$fragment" else "$prefix?${kept.joinToString("&")}$fragment"
-    }
-
-    fun validateUserScript(name: String, matchPattern: String, scriptCode: String): UserScriptValidationResult {
-      if (name.trim().isBlank()) {
-        return UserScriptValidationResult(false, "Script name cannot be empty.")
-      }
-      val pat = matchPattern.trim()
-      if (pat.isBlank() || pat == "*" || pat == "*://*/*" || pat == "http://*/*" || pat == "https://*/*") {
-        return UserScriptValidationResult(false, "Specify a site pattern (for example https://example.com/* or *.example.com).")
-      }
-      val hostToken =
-        pat.removePrefix("https://").removePrefix("http://").removePrefix("*://").substringBefore('/')
-          .substringBefore(':')
-      if (hostToken.isBlank() || (!hostToken.contains('.') && hostToken != "localhost")) {
-        return UserScriptValidationResult(false, "Enter a valid domain pattern such as *.example.com or https://example.com/*.")
-      }
-      val code = scriptCode.trim()
-      if (code.isBlank()) {
-        return UserScriptValidationResult(false, "Script code cannot be empty.")
-      }
-      if (code.length > 65_536) {
-        return UserScriptValidationResult(false, "Script exceeds 64 KB safety limit.")
-      }
-      return UserScriptValidationResult(true)
-    }
-
-    fun matchesUserScriptPattern(pattern: String, pageUrl: String): Boolean {
-      val pat = pattern.trim()
-      if (pat.isBlank()) return false
-      if (!pageUrl.startsWith("http://", true) && !pageUrl.startsWith("https://", true)) return false
-      val uri = runCatching { URI(pageUrl) }.getOrNull() ?: return false
-      val pageHost = uri.host?.lowercase() ?: return false
-      val pageScheme = uri.scheme?.lowercase() ?: "https"
-      val pagePath = (uri.rawPath ?: "/").ifEmpty { "/" }
-
-      // Bare domain or *.domain shorthand
-      if (!pat.contains("://")) {
-        val cleanDom = pat.substringBefore('/').lowercase().removePrefix("*.")
-        val patIsWildcard = pat.startsWith("*.")
-        val hostOk =
-          if (patIsWildcard) pageHost == cleanDom || pageHost.endsWith(".$cleanDom")
-          else pageHost == cleanDom
-        if (!hostOk) return false
-        val pathPart = if (pat.contains('/')) "/" + pat.substringAfter('/') else "/*"
-        return globMatches(pathPart, pagePath)
-      }
-
-      val patScheme = pat.substringBefore("://").lowercase()
-      if (patScheme != "*" && patScheme != pageScheme) return false
-      val rest = pat.substringAfter("://")
-      val patHost = rest.substringBefore('/').substringBefore(':').lowercase()
-      val patPath = if (rest.contains('/')) "/" + rest.substringAfter('/') else "/*"
-
-      val hostOk =
-        if (patHost.startsWith("*.")) {
-          val base = patHost.removePrefix("*.")
-          pageHost == base || pageHost.endsWith(".$base")
-        } else {
-          pageHost == patHost
-        }
-      if (!hostOk) return false
-      return globMatches(patPath, pagePath)
-    }
-
-    private fun globMatches(glob: String, candidate: String): Boolean {
-      if (glob == "*" || glob == "/*") return true
-      val regexStr = buildString {
-        append('^')
-        for (ch in glob) {
-          when (ch) {
-            '*' -> append(".*")
-            '?' -> append('.')
-            '.', '+', '$', '^', '(', ')', '[', ']', '{', '}', '|', '\\' -> append('\\').append(ch)
-            else -> append(ch)
-          }
-        }
-        append('$')
-      }
-      return runCatching { Regex(regexStr, RegexOption.IGNORE_CASE).matches(candidate) }.getOrDefault(false)
-    }
+    fun matchesUserScriptPattern(pattern: String, pageUrl: String): Boolean =
+      AdBlockDefaultRules.matchesUserScriptPattern(pattern, pageUrl)
   }
 }

@@ -1,7 +1,10 @@
 package com.example.ui.search
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -410,17 +413,25 @@ fun SearchScreen(
     } else {
       LazyColumn(
         state = resultsListState,
+        flingBehavior = ScrollableDefaults.flingBehavior(),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
       ) {
         items(filteredResults, key = { it.id }, contentType = { "search_result" }) { item ->
-          SearchResultCard(
-            item = item,
-            maxLines = if (settings.searchResultNameLines >= 100) Int.MAX_VALUE else settings.searchResultNameLines.coerceIn(1, 3),
-            warnRisky = settings.warnRiskySources,
-            onAdd = { viewModel.addSearchResult(item) }
-          )
+          Box(
+            modifier =
+              Modifier.animateItem(
+                placementSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+              )
+          ) {
+            SearchResultCard(
+              item = item,
+              maxLines = if (settings.searchResultNameLines >= 100) Int.MAX_VALUE else settings.searchResultNameLines.coerceIn(1, 3),
+              warnRisky = settings.warnRiskySources,
+              onAdd = { viewModel.addSearchResult(item) }
+            )
+          }
         }
       }
     }

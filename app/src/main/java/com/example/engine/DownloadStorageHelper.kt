@@ -13,6 +13,9 @@ import com.example.data.DownloadEntity
 import com.example.data.UdmSettings
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 
 internal data class PublishedOutput(
   val contentUri: String,
@@ -22,9 +25,49 @@ internal data class PublishedOutput(
 
 /**
  * Storage path resolution, SAF export, MediaStore publishing, duplicate checking,
- * and file cleanup extracted from HttpDownloadEngine.
+ * active staging path reservation, and file cleanup extracted from HttpDownloadEngine.
  */
 internal class DownloadStorageHelper(private val context: Context) {
+
+  private val stagingLock = Any()
+  private val reservedTargetPaths = HashMap<String, String>() // canonical/absolute target path -> item.id
+
+  fun releaseTargetPath(targetFile: File?, itemId: String) {
+    if (targetFile == null) return
+    synchronized(stagingLock) {
+      val key = targetFile.absolutePath
+      if (reservedTargetPaths[key] == itemId) {
+        reservedTargetPaths.remove(key)
+      }
+    }
+  }
+
+  fun releaseAllForItem(itemId: String) {
+    synchronized(stagingLock) {
+      val iter = reservedTargetPaths.entries.iterator()
+      while (iter.hasNext()) {
+        if (iter.next().value == itemId) iter.remove()
+      }
+    }
+  }
+
+  private fun isReservedByOtherLocked(absPath: String, itemId: String): Boolean {
+    val owner = reservedTargetPaths[absPath] ?: return false
+    return owner != itemId
+  }
+
+  private fun isPathOccupiedLocked(
+    candidate: File,
+    itemId: String,
+    claimedByOtherIds: Set<String>
+  ): Boolean {
+    val abs = candidate.absolutePath
+    if (isReservedByOtherLocked(abs, itemId)) return true
+    if (abs in claimedByOtherIds) return true
+    if (candidate.exists()) return true
+    if (File(candidate.parentFile, "${candidate.name}.udmpart").exists()) return true
+    return false
+  }
 
   fun baseDownloadDir(): File {
     val ext = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
@@ -82,25 +125,54 @@ internal class DownloadStorageHelper(private val context: Context) {
     item: DownloadEntity,
     category: String,
     finalName: String,
-    overwriteExisting: Boolean = false
+    overwriteExisting: Boolean = false,
+    claimedByOtherIds: Set<String> = emptySet()
   ): File {
-    if (item.filePath.isNotBlank()) {
-      val explicit = File(item.filePath)
-      val appBase = baseDownloadDir().absolutePath
-      val appFiles = context.filesDir.absolutePath
-      val appCache = context.cacheDir.absolutePath
-      val inAppStorage =
-        explicit.absolutePath.startsWith(appBase) ||
-          explicit.absolutePath.startsWith(appFiles) ||
-          explicit.absolutePath.startsWith(appCache)
-      if (inAppStorage || (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && canWriteDir(explicit.parentFile))) {
-        explicit.parentFile?.mkdirs()
-        return explicit
-      }
-    }
     val stagingDir = if (category.isNotBlank()) File(baseDownloadDir(), category) else baseDownloadDir()
     stagingDir.mkdirs()
-    return if (overwriteExisting) File(stagingDir, finalName) else uniqueFile(stagingDir, finalName)
+
+    return synchronized(stagingLock) {
+      if (item.filePath.isNotBlank()) {
+        val explicit = File(item.filePath)
+        val appBase = baseDownloadDir().absolutePath
+        val appFiles = context.filesDir.absolutePath
+        val appCache = context.cacheDir.absolutePath
+        val inAppStorage =
+          explicit.absolutePath.startsWith(appBase) ||
+            explicit.absolutePath.startsWith(appFiles) ||
+            explicit.absolutePath.startsWith(appCache)
+        val writableExplicit =
+          inAppStorage || (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && canWriteDir(explicit.parentFile))
+        if (writableExplicit) {
+          val abs = explicit.absolutePath
+          val conflictingOwner =
+            isReservedByOtherLocked(abs, item.id) || (abs in claimedByOtherIds)
+          val hasOwnPartial =
+            item.downloadedBytes > 0L || DownloadMetadataHelper.hasChunksMeta(item.metadataJson)
+          val staleCompletedExists = !overwriteExisting && !hasOwnPartial && explicit.exists()
+          if (!conflictingOwner && !staleCompletedExists) {
+            explicit.parentFile?.mkdirs()
+            reservedTargetPaths[abs] = item.id
+            return@synchronized explicit
+          }
+        }
+      }
+
+      val resolved =
+        if (overwriteExisting) {
+          val candidate = File(stagingDir, finalName)
+          if (!isReservedByOtherLocked(candidate.absolutePath, item.id) && candidate.absolutePath !in claimedByOtherIds) {
+            candidate
+          } else {
+            uniqueFileLocked(stagingDir, finalName, item.id, claimedByOtherIds)
+          }
+        } else {
+          uniqueFileLocked(stagingDir, finalName, item.id, claimedByOtherIds)
+        }
+      resolved.parentFile?.mkdirs()
+      reservedTargetPaths[resolved.absolutePath] = item.id
+      resolved
+    }
   }
 
   fun findExistingDestinationFile(
@@ -169,7 +241,7 @@ internal class DownloadStorageHelper(private val context: Context) {
           runCatching {
             val out = resolver.openOutputStream(insertedUri) ?: return@runCatching false
             out.use { output ->
-              FileInputStream(localFile).use { input -> input.copyTo(output) }
+              FileInputStream(localFile).use { input -> copyStreamFast(input, output) }
               output.flush()
             }
             val publishValues = ContentValues().apply {
@@ -231,7 +303,12 @@ internal class DownloadStorageHelper(private val context: Context) {
         else {
           localFile.renameTo(dest) ||
             runCatching {
-              localFile.copyTo(dest, overwrite = true)
+              FileInputStream(localFile).use { input ->
+                FileOutputStream(dest).use { output ->
+                  copyStreamFast(input, output)
+                  output.flush()
+                }
+              }
               localFile.delete()
               dest.exists()
             }.getOrDefault(false)
@@ -272,17 +349,23 @@ internal class DownloadStorageHelper(private val context: Context) {
       val created = targetTree.createFile(mime, localFile.name) ?: return ""
       val outStream = context.contentResolver.openOutputStream(created.uri) ?: return ""
       outStream.use { out ->
-        FileInputStream(localFile).use { input -> input.copyTo(out) }
+        FileInputStream(localFile).use { input -> copyStreamFast(input, out) }
+        out.flush()
       }
       created.uri.toString()
     }.getOrDefault("")
   }
 
   fun deleteFilesFor(item: DownloadEntity) {
+    releaseAllForItem(item.id)
     if (item.filePath.isNotBlank()) {
       File(item.filePath).delete()
       val partFile = File("${item.filePath}.udmpart")
       partFile.delete()
+      File("${partFile.absolutePath}.dashv.mp4").delete()
+      File("${partFile.absolutePath}.dasha.m4a").delete()
+      File("${partFile.absolutePath}.raw.ts").delete()
+      File("${partFile.absolutePath}.remux.mp4").delete()
       File("${partFile.absolutePath}.hlsckpt").deleteRecursively()
       File("${partFile.absolutePath}.dashckpt").deleteRecursively()
       File("${item.filePath}.hlsckpt").deleteRecursively()
@@ -297,16 +380,42 @@ internal class DownloadStorageHelper(private val context: Context) {
     }
   }
 
-  fun uniqueFile(dir: File, name: String): File {
+  fun uniqueFile(dir: File, name: String): File =
+    synchronized(stagingLock) {
+      uniqueFileLocked(dir, name, "", emptySet())
+    }
+
+  private fun uniqueFileLocked(
+    dir: File,
+    name: String,
+    itemId: String,
+    claimedByOtherIds: Set<String>
+  ): File {
     var candidate = File(dir, name)
-    if (!candidate.exists()) return candidate
+    if (!isPathOccupiedLocked(candidate, itemId, claimedByOtherIds)) return candidate
     val stem = name.substringBeforeLast('.', name)
     val ext = if (name.contains('.')) ".${name.substringAfterLast('.')}" else ""
     var idx = 1
-    while (candidate.exists() && idx < 500) {
+    while (isPathOccupiedLocked(candidate, itemId, claimedByOtherIds) && idx < 500) {
       candidate = File(dir, "$stem ($idx)$ext")
       idx++
     }
     return candidate
+  }
+
+  companion object {
+    private const val COPY_BUFFER_BYTES = 256 * 1024
+
+    fun copyStreamFast(input: InputStream, output: OutputStream): Long {
+      val buffer = ByteArray(COPY_BUFFER_BYTES)
+      var total = 0L
+      while (true) {
+        val read = input.read(buffer)
+        if (read == -1) break
+        output.write(buffer, 0, read)
+        total += read
+      }
+      return total
+    }
   }
 }

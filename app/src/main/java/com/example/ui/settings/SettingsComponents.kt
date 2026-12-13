@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,6 +104,7 @@ fun SettingsSubScaffold(
     SettingsSubHeaderBar(title = title, onBack = onBack)
     LazyColumn(
       state = listState,
+      flingBehavior = ScrollableDefaults.flingBehavior(),
       modifier = Modifier.fillMaxSize().testTag(listTestTag),
       contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
       verticalArrangement = Arrangement.spacedBy(itemSpacing),

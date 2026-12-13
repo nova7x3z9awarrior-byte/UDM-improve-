@@ -5,15 +5,22 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -234,12 +241,19 @@ fun TransfersScreen(
   Box(modifier = modifier.fillMaxSize().background(colors.background)) {
     Column(modifier = Modifier.fillMaxSize()) {
       // Header: Contextual batch toolbar if inSelectionMode, else normal header
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-      ) {
-        if (inSelectionMode) {
+      AnimatedContent(
+        targetState = inSelectionMode,
+        transitionSpec = {
+          fadeIn(tween(130)) togetherWith fadeOut(tween(100))
+        },
+        label = "transfers_header_mode"
+      ) { selectionActive ->
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          if (selectionActive) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
               onClick = { selectedIds = emptySet() },
@@ -386,11 +400,12 @@ fun TransfersScreen(
           }
         }
       }
+      }
 
       AnimatedVisibility(
         visible = showSearchField,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut()
+        enter = expandVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(140)),
+        exit = shrinkVertically(spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium)) + fadeOut(tween(110))
       ) {
         OutlinedTextField(
           value = filterQuery,
@@ -412,8 +427,8 @@ fun TransfersScreen(
       // Clipboard copied-link prompt card matching Screenshot 3
       AnimatedVisibility(
         visible = clipboardLink != null,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut()
+        enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(150)),
+        exit = shrinkVertically(spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium)) + fadeOut(tween(120))
       ) {
         clipboardLink?.let { link ->
           Column(
@@ -664,6 +679,7 @@ fun TransfersScreen(
         // Filter chips row
         LazyRow(
           state = filterRowState,
+          flingBehavior = ScrollableDefaults.flingBehavior(),
           contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
           horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -716,6 +732,7 @@ fun TransfersScreen(
         // Active / Completed Transfers list
         LazyColumn(
           state = transfersListState,
+          flingBehavior = ScrollableDefaults.flingBehavior(),
           modifier = Modifier.fillMaxSize().testTag("transfers_list"),
           contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 92.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -739,7 +756,16 @@ fun TransfersScreen(
                 selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
               },
               callbacks = transferCallbacks,
-              modifier = Modifier.animateItem()
+              modifier =
+                Modifier.animateItem(
+                  fadeInSpec = spring(stiffness = Spring.StiffnessMedium),
+                  fadeOutSpec = spring(stiffness = Spring.StiffnessMedium),
+                  placementSpec =
+                    spring(
+                      dampingRatio = 0.9f,
+                      stiffness = Spring.StiffnessMedium
+                    )
+                )
             )
           }
         }
@@ -881,7 +907,7 @@ private fun SpeedTotalsBanner(
 ) {
   val colors = LocalUdmColors.current
   val liveMap by liveProgressFlow.collectAsStateWithLifecycle()
-  val totalDlSpeed = liveMap.values.sumOf { it.speedBytesPerSec }
+  val totalDlSpeed = remember(liveMap) { liveMap.values.sumOf { it.speedBytesPerSec } }
   val activeCount = remember(downloads) { downloads.count { it.status.isActive } }
   Row(
     modifier =

@@ -14,6 +14,7 @@ import com.example.engine.ItemDownloadOptions
 import com.example.engine.MediaSniffer
 import com.example.engine.NavigationAction
 import com.example.engine.PublicSuffixHelper
+import com.example.engine.TokenBucketRateLimiter
 import com.example.engine.TorrentParser
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -646,5 +647,111 @@ class UdmEnginesUnitTest {
         matchedMetadata = metadata
       )
     assertEquals("World Cup Final 1080p.mp4", explicitOverGenericPage)
+  }
+
+  @Test
+  fun adBlockEngine_blocksStreamingVastAndPrerollAdsWithoutBlockingCdnMedia() {
+    val engine = createStubAdBlockEngine()
+    val pageUrl = "https://stream.example.org/watch/match-1"
+
+    // VAST/VPAID/preroll ad requests & ad-marked MP4s must be blocked
+    assertTrue(
+      engine.shouldBlockRequest(
+        requestUrl = "https://ads.example.net/vast.xml?zoneid=42",
+        pageUrl = pageUrl,
+        globalAdBlockEnabled = true
+      )
+    )
+    assertTrue(
+      engine.shouldBlockRequest(
+        requestUrl = "https://cdn.other.net/ads/preroll_spot.mp4",
+        pageUrl = pageUrl,
+        globalAdBlockEnabled = true,
+        resourceType = AdResourceType.MEDIA
+      )
+    )
+    assertTrue(
+      engine.shouldBlockRequest(
+        requestUrl = "https://imasdk.googleapis.com/js/sdkloader/ima3.js",
+        pageUrl = pageUrl,
+        globalAdBlockEnabled = true
+      )
+    )
+
+    // Legitimate CDN video/HLS streams must NEVER be blocked
+    assertFalse(
+      engine.shouldBlockRequest(
+        requestUrl = "https://cdn-media.example.net/live/stream_1080p/master.m3u8",
+        pageUrl = pageUrl,
+        globalAdBlockEnabled = true,
+        resourceType = AdResourceType.MEDIA
+      )
+    )
+    assertFalse(
+      engine.shouldBlockRequest(
+        requestUrl = "https://video-cdn.example.net/movies/episode_01_720p.mp4",
+        pageUrl = pageUrl,
+        globalAdBlockEnabled = true,
+        resourceType = AdResourceType.MEDIA
+      )
+    )
+
+    // Popup & clickjack shield should guard video overlaps and protect modern HTML5 players
+    val shield =
+      engine.buildPopupShieldScript(
+        pageHost = "stream.example.org",
+        blockPopupAds = true,
+        globalPopupPolicy = "BLOCK",
+        adBlockEnabled = true,
+        cosmeticEnabled = true
+      )
+    assertTrue(shield.contains("coversVideo && z >= 5"))
+    assertTrue(shield.contains(".shaka-video-container"))
+    assertTrue(shield.contains(".dplayer"))
+    assertTrue(shield.contains(".artplayer-app"))
+  }
+
+  @Test
+  fun tokenBucketRateLimiter_allowsBurstAndThrottlesDeficitDeterministically() {
+    val limiter = TokenBucketRateLimiter()
+    var nowNs = 1_000_000_000L
+
+    // At 100 KB/s, maxBurst = max(100 * 1024 * 0.25, 131_072) = 131_072 bytes.
+    // On first call limit changes 0 -> 100, availableTokens starts at 0.0, so 131_072 bytes goes into deficit (~1000ms capped).
+    // Refill 1.5 seconds to fill bucket up to maxBurst (131_072 bytes) after reset.
+    limiter.reset()
+    assertEquals(0L, limiter.reserveWaitMillis(bytes = 0, limitKbps = 100, nowNs = nowNs))
+    // Initialize limitKbps = 100 with tiny 1-byte probe, then advance 2 seconds to fill burst bucket cleanly
+    limiter.reserveWaitMillis(bytes = 1, limitKbps = 100, nowNs = nowNs)
+    nowNs += 2_000_000_000L
+
+    // Burst within 131_072 bytes succeeds with zero wait
+    val burstWait = limiter.reserveWaitMillis(bytes = 65_536, limitKbps = 100, nowNs = nowNs)
+    assertEquals(0L, burstWait)
+
+    // Consuming more than remaining burst goes into deficit and returns bounded positive wait millis
+    val deficitWait = limiter.reserveWaitMillis(bytes = 131_072, limitKbps = 100, nowNs = nowNs)
+    assertTrue("Expected positive bounded throttle delay, got $deficitWait", deficitWait in 1L..1000L)
+
+    // Unlimited (limitKbps = 0) never throttles
+    assertEquals(0L, limiter.reserveWaitMillis(bytes = 262_144, limitKbps = 0, nowNs = nowNs))
+  }
+
+  @Test
+  fun downloadMetadataHelper_validatesContiguousChunksAndContentRangeTotal() {
+    assertTrue(HttpDownloadEngine.isValidContentRange("bytes 512-1023/2048", expectedStart = 512L, expectedTotal = 2048L))
+    assertFalse(HttpDownloadEngine.isValidContentRange("bytes 512-1023/9999", expectedStart = 512L, expectedTotal = 2048L))
+    assertFalse(HttpDownloadEngine.isValidContentRange("bytes 512-2048/2048", expectedStart = 512L, expectedTotal = 2048L))
+
+    val brokenMeta = """{"chunks":[{"s":0,"e":499,"c":500},{"s":600,"e":1999,"c":600}]}"""
+    val repaired =
+      com.example.engine.DownloadMetadataHelper.loadOrInitChunks(brokenMeta, total = 2000L, parts = 2)
+    assertEquals(2, repaired.size)
+    assertEquals(0L, repaired[0].start)
+    assertEquals(999L, repaired[0].end)
+    assertEquals(0L, repaired[0].currentOffset)
+    assertEquals(1000L, repaired[1].start)
+    assertEquals(1999L, repaired[1].end)
+    assertEquals(1000L, repaired[1].currentOffset)
   }
 }

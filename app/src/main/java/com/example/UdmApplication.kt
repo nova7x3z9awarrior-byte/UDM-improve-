@@ -161,19 +161,19 @@ class UdmApplication : Application(), Configuration.Provider {
 
     val okHttpDispatcher =
       Dispatcher().apply {
-        maxRequests = 96
-        maxRequestsPerHost = 24
+        maxRequests = 128
+        maxRequestsPerHost = 32
       }
 
     okHttpClient =
       OkHttpClient.Builder()
         .dispatcher(okHttpDispatcher)
-        .connectionPool(ConnectionPool(24, 5, TimeUnit.MINUTES))
+        .connectionPool(ConnectionPool(32, 5, TimeUnit.MINUTES))
         .dns(cloudflareDnsResolver)
         .cookieJar(webViewCookieJar)
         .retryOnConnectionFailure(true)
         .pingInterval(20, TimeUnit.SECONDS)
-        .connectTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)

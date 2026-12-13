@@ -56,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -361,6 +362,14 @@ fun LeftTabDrawerOverlay(
         }
 
         val drawerListState = rememberLazyListState()
+        LaunchedEffect(isOpen) {
+          if (isOpen && tabs.isNotEmpty()) {
+            val activeIdx = tabs.indexOfFirst { it.id == activeTabId }
+            if (activeIdx >= 0) {
+              drawerListState.scrollToItem(activeIdx)
+            }
+          }
+        }
         LazyColumn(
           state = drawerListState,
           flingBehavior = ScrollableDefaults.flingBehavior(),
@@ -579,6 +588,7 @@ fun RightBrowserMenuOverlay(
         val menuListState = rememberLazyListState()
         LazyColumn(
           state = menuListState,
+          flingBehavior = ScrollableDefaults.flingBehavior(),
           contentPadding = PaddingValues(vertical = 6.dp),
           modifier =
             Modifier.weight(1f)

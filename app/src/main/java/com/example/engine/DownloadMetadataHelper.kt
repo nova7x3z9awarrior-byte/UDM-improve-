@@ -4,7 +4,7 @@ import com.squareup.moshi.Moshi
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class ChunkRange(val start: Long, val end: Long, var currentOffset: Long)
+internal data class ChunkRange(val start: Long, val end: Long, @Volatile var currentOffset: Long)
 
 /**
  * Serialization and HTTP resume-validation helpers extracted from HttpDownloadEngine
@@ -50,25 +50,35 @@ internal object DownloadMetadataHelper {
   }
 
   fun loadOrInitChunks(metaJson: String, total: Long, parts: Int): List<ChunkRange> {
-    if (metaJson.isNotBlank()) {
+    val safeParts = parts.coerceAtLeast(1)
+    if (metaJson.isNotBlank() && total > 0L) {
       runCatching {
         val obj = JSONObject(metaJson)
         val arr = obj.optJSONArray("chunks")
-        if (arr != null && arr.length() > 0) {
-          val lastEnd = arr.getJSONObject(arr.length() - 1).optLong("e", -1L)
-          if (arr.length() == parts || lastEnd == total - 1L) {
-            return (0 until arr.length()).map { i ->
+        if (arr != null && arr.length() == safeParts && arr.length() > 0) {
+          val parsed =
+            (0 until arr.length()).map { i ->
               val c = arr.getJSONObject(i)
               ChunkRange(c.getLong("s"), c.getLong("e"), c.getLong("c"))
             }
-          }
+          val isContiguous =
+            parsed.first().start == 0L &&
+              parsed.last().end == total - 1L &&
+              parsed.indices.all { idx ->
+                val cur = parsed[idx]
+                val validBounds = cur.start in 0L..cur.end && cur.currentOffset in cur.start..(cur.end + 1L)
+                val validChain = idx == 0 || cur.start == parsed[idx - 1].end + 1L
+                validBounds && validChain
+              }
+          if (isContiguous) return parsed
         }
       }
     }
-    val chunkSize = total / parts
-    return (0 until parts).map { idx ->
+    if (total <= 0L) return emptyList()
+    val chunkSize = total / safeParts
+    return (0 until safeParts).map { idx ->
       val start = idx * chunkSize
-      val end = if (idx == parts - 1) total - 1 else ((idx + 1) * chunkSize) - 1
+      val end = if (idx == safeParts - 1) total - 1 else ((idx + 1) * chunkSize) - 1
       ChunkRange(start, end, start)
     }
   }
@@ -104,7 +114,10 @@ internal object DownloadMetadataHelper {
       val arr = JSONObject(metaJson).optJSONArray("chunks") ?: return 0L
       if (arr.length() == 0) return 0L
       val first = arr.getJSONObject(0)
-      if (first.optLong("s", -1L) == 0L) first.optLong("c", 0L).coerceAtLeast(0L) else 0L
+      val s = first.optLong("s", -1L)
+      val e = first.optLong("e", -1L)
+      val c = first.optLong("c", 0L)
+      if (s == 0L && e >= 0L) c.coerceIn(0L, e + 1L) else 0L
     }.getOrDefault(0L)
   }
 
@@ -121,13 +134,20 @@ internal object DownloadMetadataHelper {
     return match.groupValues[1].toLongOrNull() ?: -1L
   }
 
-  fun isValidContentRange(header: String?, expectedStart: Long): Boolean {
+  fun isValidContentRange(header: String?, expectedStart: Long, expectedTotal: Long = -1L): Boolean {
     if (header.isNullOrBlank()) return false
     val match = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", RegexOption.IGNORE_CASE).find(header.trim())
       ?: return false
     val start = match.groupValues[1].toLongOrNull() ?: return false
     val end = match.groupValues[2].toLongOrNull() ?: return false
-    return start == expectedStart && end >= start
+    if (start != expectedStart || end < start) return false
+    val totalToken = match.groupValues[3]
+    if (totalToken != "*") {
+      val total = totalToken.toLongOrNull() ?: return false
+      if (end >= total) return false
+      if (expectedTotal > 0L && total != expectedTotal) return false
+    }
+    return true
   }
 
   fun hasRemoteValidatorChanged(

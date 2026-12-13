@@ -2,21 +2,41 @@ package com.example.data
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import com.example.ui.theme.AccentPreset
 import com.example.ui.theme.DensityPreset
 import com.example.ui.theme.FontStylePreset
 import com.example.ui.theme.ThemeMode
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.udmPrefsDataStore by preferencesDataStore(name = "udm_settings")
+private object SettingsDataStoreRegistry {
+  private val stores = ConcurrentHashMap<String, DataStore<Preferences>>()
+
+  fun get(context: Context): DataStore<Preferences> {
+    val appCtx = context.applicationContext ?: context
+    val file = appCtx.preferencesDataStoreFile("udm_settings")
+    val key = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+    return stores.computeIfAbsent(key) {
+      PreferenceDataStoreFactory.create(
+        scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+        produceFile = { file }
+      )
+    }
+  }
+}
 
 enum class TransferLayoutStyle(val label: String, val description: String) {
   COMPACT("Compact", "Compact: speed and time left"),
@@ -311,13 +331,19 @@ class SettingsDataStore(private val context: Context) {
       globalPausedAll = p[Keys.GLOBAL_PAUSED] ?: false
     )
 
-  val settingsFlow: Flow<UdmSettings> =
-    context.udmPrefsDataStore.data.map(::readFromPreferences)
+  private val dataStore: DataStore<Preferences> by lazy {
+    SettingsDataStoreRegistry.get(context)
+  }
 
-  suspend fun update(transform: (UdmSettings) -> UdmSettings) {
-    context.udmPrefsDataStore.edit { p ->
+  val settingsFlow: Flow<UdmSettings> =
+    dataStore.data.map(::readFromPreferences)
+
+  suspend fun update(transform: (UdmSettings) -> UdmSettings): UdmSettings {
+    var resultSettings = UdmSettings()
+    dataStore.edit { p ->
       val current = readFromPreferences(p)
       val next = transform(current)
+      resultSettings = next
       p[Keys.THEME_MODE] = next.themeMode.name
       p[Keys.ACCENT_PRESET] = next.accentPreset.name
       p[Keys.FONT_STYLE] = next.fontStylePreset.name
@@ -404,5 +430,6 @@ class SettingsDataStore(private val context: Context) {
       p[Keys.ASSISTANT_KEY] = next.assistantApiKeyEnc
       p[Keys.GLOBAL_PAUSED] = next.globalPausedAll
     }
+    return resultSettings
   }
 }

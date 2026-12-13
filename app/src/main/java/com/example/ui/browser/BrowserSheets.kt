@@ -1,8 +1,12 @@
 package com.example.ui.browser
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +26,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -51,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,6 +67,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -155,6 +162,7 @@ fun BookmarksDialog(
         } else {
           LazyColumn(
             state = rememberLazyListState(),
+            flingBehavior = ScrollableDefaults.flingBehavior(),
             modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
           ) {
@@ -162,6 +170,7 @@ fun BookmarksDialog(
               Row(
                 modifier =
                   Modifier.fillMaxWidth()
+                    .animateItem(placementSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
                     .drawWithCache {
                       val r = 10.dp.toPx()
                       val cr = CornerRadius(r, r)
@@ -257,6 +266,7 @@ fun HistoryDialog(
         } else {
           LazyColumn(
             state = rememberLazyListState(),
+            flingBehavior = ScrollableDefaults.flingBehavior(),
             modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
           ) {
@@ -264,6 +274,7 @@ fun HistoryDialog(
               Row(
                 modifier =
                   Modifier.fillMaxWidth()
+                    .animateItem(placementSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
                     .drawWithCache {
                       val r = 10.dp.toPx()
                       val cr = CornerRadius(r, r)
@@ -364,6 +375,7 @@ fun PasswordManagerDialog(
         }
         LazyColumn(
           state = rememberLazyListState(),
+          flingBehavior = ScrollableDefaults.flingBehavior(),
           modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -371,6 +383,7 @@ fun PasswordManagerDialog(
             Row(
               modifier =
                 Modifier.fillMaxWidth()
+                  .animateItem(placementSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
                   .drawWithCache {
                     val r = 10.dp.toPx()
                     val cr = CornerRadius(r, r)
@@ -430,6 +443,13 @@ fun WebViewContextMenuDialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false)
   ) {
+    val menuEntrance = remember { Animatable(0.94f) }
+    LaunchedEffect(Unit) {
+      menuEntrance.animateTo(
+        1f,
+        spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+      )
+    }
     Surface(
       color = colors.card,
       shape = RoundedCornerShape(22.dp),
@@ -438,6 +458,12 @@ fun WebViewContextMenuDialog(
         Modifier.fillMaxWidth()
           .padding(horizontal = 16.dp)
           .widthIn(max = 460.dp)
+          .graphicsLayer {
+            val s = menuEntrance.value
+            scaleX = s
+            scaleY = s
+            alpha = ((s - 0.90f) / 0.10f).coerceIn(0f, 1f)
+          }
           .testTag("webview_context_menu_dialog")
     ) {
       Column(modifier = Modifier.padding(vertical = 18.dp, horizontal = 18.dp)) {
@@ -642,9 +668,9 @@ fun DetectedMediaDownloadsDialog(
       if (!hideSmallFiles || minBytes <= 0L) mediaItems
       else mediaItems.filterNot { MediaSniffer.isSmallMediaItem(it, minBytes) }
     }
-  val listState = rememberLazyListState()
+  val listScrollState = rememberScrollState()
   LaunchedEffect(selectedCategory) {
-    listState.scrollToItem(0)
+    listScrollState.scrollTo(0)
   }
 
   val videoItems = remember(sizeFilteredItems) {
@@ -677,17 +703,30 @@ fun DetectedMediaDownloadsDialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false)
   ) {
+    val dialogEntrance = remember { Animatable(0.94f) }
+    LaunchedEffect(Unit) {
+      dialogEntrance.animateTo(
+        1f,
+        spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+      )
+    }
     Surface(
       color = colors.card,
       shape = RoundedCornerShape(22.dp),
       border = BorderStroke(1.dp, colors.border),
       modifier =
         Modifier.fillMaxWidth()
-          .padding(horizontal = 16.dp)
+          .padding(horizontal = 14.dp)
           .widthIn(max = 520.dp)
+          .graphicsLayer {
+            val s = dialogEntrance.value
+            scaleX = s
+            scaleY = s
+            alpha = ((s - 0.90f) / 0.10f).coerceIn(0f, 1f)
+          }
           .testTag("detected_media_downloads_dialog")
     ) {
-      Column(modifier = Modifier.padding(18.dp)) {
+      Column(modifier = Modifier.padding(14.dp)) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.Top,
@@ -730,7 +769,7 @@ fun DetectedMediaDownloadsDialog(
           }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
 
         // Filter Chips Row + Clear button
         Row(
@@ -785,7 +824,7 @@ fun DetectedMediaDownloadsDialog(
           }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
 
         // Hide small files pill toggle matching screenshot
         Box(
@@ -823,7 +862,7 @@ fun DetectedMediaDownloadsDialog(
           )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
 
         if (displayedItems.isEmpty()) {
           Column(
@@ -880,16 +919,16 @@ fun DetectedMediaDownloadsDialog(
             )
           }
         } else {
-          LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 480.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+          Column(
+            modifier =
+              Modifier.fillMaxWidth()
+                .weight(1f, fill = false)
+                .heightIn(max = 480.dp)
+                .verticalScroll(listScrollState),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            itemsIndexed(
-              displayedItems,
-              key = { _, m -> m.url },
-              contentType = { _, _ -> "detected_media_row" }
-            ) { index, m ->
+            displayedItems.forEachIndexed { index, m ->
+              key(m.url) {
               val iconVec =
                 when {
                   m.isImage -> Icons.Default.Image
@@ -936,14 +975,14 @@ fun DetectedMediaDownloadsDialog(
                       onDownloadMedia(m)
                       onDismiss()
                     }
-                    .padding(vertical = 2.dp)
+                    .padding(vertical = 1.dp)
                     .testTag("detected_media_popup_item"),
                 verticalAlignment = Alignment.CenterVertically
               ) {
                 Box(
                   modifier =
-                    Modifier.size(42.dp).drawWithCache {
-                      val r = 12.dp.toPx()
+                    Modifier.size(36.dp).drawWithCache {
+                      val r = 10.dp.toPx()
                       val cr = CornerRadius(r, r)
                       val stroke = 1.dp.toPx()
                       val strokeStyle = Stroke(stroke)
@@ -968,7 +1007,7 @@ fun DetectedMediaDownloadsDialog(
                     imageVector = iconVec,
                     contentDescription = null,
                     tint = colors.textSecondary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                   )
                 }
 
@@ -1008,6 +1047,7 @@ fun DetectedMediaDownloadsDialog(
                     modifier = Modifier.size(18.dp)
                   )
                 }
+              }
               }
             }
           }
@@ -1150,6 +1190,7 @@ fun PageResourcesDialog(
     text = {
       LazyColumn(
         state = rememberLazyListState(),
+        flingBehavior = ScrollableDefaults.flingBehavior(),
         modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
       ) {

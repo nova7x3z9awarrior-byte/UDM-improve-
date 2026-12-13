@@ -84,12 +84,8 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
   private val app = application as UdmApplication
   private val db = app.database
 
-  val settings: StateFlow<UdmSettings> =
-    app.settingsStore.settingsFlow.stateIn(
-      viewModelScope,
-      SharingStarted.WhileSubscribed(5000),
-      UdmSettings()
-    )
+  private val _settings = MutableStateFlow(UdmSettings())
+  val settings: StateFlow<UdmSettings> = _settings.asStateFlow()
 
   val downloads: StateFlow<List<DownloadEntity>> =
     db.downloadDao().observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -227,6 +223,9 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
     FeedSyncWorker.schedulePeriodic(app)
     viewModelScope.launch(Dispatchers.IO) {
       app.httpDownloadEngine.ensurePublicCategorySubfolders()
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      app.settingsStore.settingsFlow.collect { _settings.value = it }
     }
     viewModelScope.launch(Dispatchers.IO) {
       db.userScriptDao().observeAll().collect { list ->
@@ -713,7 +712,32 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
         )
       val encodedMeta = HttpDownloadEngine.encodeItemOptions(itemOpts)
       val effectiveParts = if (useAdvancedMethod) partsCount.coerceIn(1, 32) else 1
+      val activeClaimedPaths =
+        db.downloadDao().getAllOnce()
+          .asSequence()
+          .filter { !it.status.isCompleted && it.filePath.isNotBlank() }
+          .map { it.filePath }
+          .toSet()
       val existingDest = app.httpDownloadEngine.findExistingDestinationFile(stagingCat, finalTitle)
+      val pubCheckDir = app.httpDownloadEngine.publicDownloadDir(stagingCat)
+
+      fun pickUniqueAvailableName(baseTitle: String): String {
+        var candidateFile = File(stagingDir, baseTitle)
+        val stem = baseTitle.substringBeforeLast('.', baseTitle)
+        val ext = if (baseTitle.contains('.')) ".${baseTitle.substringAfterLast('.')}" else ""
+        var idx = 1
+        while (
+          (candidateFile.exists() ||
+            File(stagingDir, "${candidateFile.name}.udmpart").exists() ||
+            File(pubCheckDir, candidateFile.name).exists() ||
+            candidateFile.absolutePath in activeClaimedPaths) &&
+          idx < 500
+        ) {
+          candidateFile = File(stagingDir, "$stem ($idx)$ext")
+          idx++
+        }
+        return candidateFile.name
+      }
 
       var finalName = finalTitle
       if (existingDest != null) {
@@ -746,16 +770,15 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
             )
           return@launch
         } else {
-          val pubCheckDir = app.httpDownloadEngine.publicDownloadDir(stagingCat)
-          var candidateFile = File(stagingDir, finalTitle)
-          val stem = finalTitle.substringBeforeLast('.', finalTitle)
-          val ext = if (finalTitle.contains('.')) ".${finalTitle.substringAfterLast('.')}" else ""
-          var idx = 1
-          while ((candidateFile.exists() || File(pubCheckDir, candidateFile.name).exists()) && idx < 500) {
-            candidateFile = File(stagingDir, "$stem ($idx)$ext")
-            idx++
-          }
-          finalName = candidateFile.name
+          finalName = pickUniqueAvailableName(finalTitle)
+        }
+      } else {
+        // Also avoid sharing a .udmpart or staging file with an in-flight / queued transfer
+        val initialCandidate = File(stagingDir, finalTitle)
+        if (File(stagingDir, "${finalTitle}.udmpart").exists() ||
+          initialCandidate.absolutePath in activeClaimedPaths
+        ) {
+          finalName = pickUniqueAvailableName(finalTitle)
         }
       }
 
@@ -838,11 +861,23 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
           }
           DuplicateResolution.KEEP_BOTH -> {
             val pubCheckDir = app.httpDownloadEngine.publicDownloadDir(stagingCat)
+            val activeClaimed =
+              db.downloadDao().getAllOnce()
+                .asSequence()
+                .filter { !it.status.isCompleted && it.filePath.isNotBlank() }
+                .map { it.filePath }
+                .toSet()
             val stem = draft.title.substringBeforeLast('.', draft.title)
             val ext = if (draft.title.contains('.')) ".${draft.title.substringAfterLast('.')}" else ""
             var idx = 1
             var uniqueFile = File(stagingDir, "$stem ($idx)$ext")
-            while ((uniqueFile.exists() || File(pubCheckDir, uniqueFile.name).exists()) && idx < 500) {
+            while (
+              (uniqueFile.exists() ||
+                File(stagingDir, "${uniqueFile.name}.udmpart").exists() ||
+                File(pubCheckDir, uniqueFile.name).exists() ||
+                uniqueFile.absolutePath in activeClaimed) &&
+              idx < 500
+            ) {
               idx++
               uniqueFile = File(stagingDir, "$stem ($idx)$ext")
             }
@@ -2304,10 +2339,11 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
   // --- Settings, Filter Lists, Sources, Feeds, Subtitles, Debrid, Backup ---
 
   fun updateSettings(transform: (UdmSettings) -> UdmSettings) {
+    val prev = _settings.value
+    _settings.update(transform)
     viewModelScope.launch(Dispatchers.IO) {
-      val prev = app.settingsStore.settingsFlow.first()
-      app.settingsStore.update(transform)
-      val updated = app.settingsStore.settingsFlow.first()
+      val updated = app.settingsStore.update(transform)
+      _settings.value = updated
       if (prev.adBlockEnabled != updated.adBlockEnabled ||
         prev.cosmeticFilteringEnabled != updated.cosmeticFilteringEnabled
       ) {

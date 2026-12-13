@@ -1,11 +1,15 @@
 package com.example
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -22,6 +26,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.DownloadEntity
 import com.example.data.TransferKind
@@ -778,5 +783,113 @@ class UdmUiAndGesturesRobolectricTest {
       vm.settings.value.minDetectedMediaSizeKb == 15 * 1024
     }
     assertEquals(15 * 1024, vm.settings.value.minDetectedMediaSizeKb)
+  }
+
+  @Test
+  fun addressBar_firstTapFocusesWithCollapsedCursorAtEnd() {
+    val app = ApplicationProvider.getApplicationContext<UdmApplication>()
+    val vm = UdmViewModel(app)
+    vm.newBrowserTab(url = "https://example.com/watch?v=123")
+
+    composeRule.setContent {
+      UdmTheme {
+        BrowserScreen(viewModel = vm, onNavigateTab = {}, onExitApp = {})
+      }
+    }
+    composeRule.waitForIdle()
+
+    // First tap on the address input must focus it and keep selection collapsed so cursor renders immediately
+    composeRule.onNodeWithTag("browser_address_input").performClick()
+    composeRule.mainClock.advanceTimeBy(250)
+    composeRule.waitForIdle()
+
+    val node = composeRule.onNodeWithTag("browser_address_input").fetchSemanticsNode()
+    assertTrue("Address bar must be focused on first tap", node.config[SemanticsProperties.Focused])
+    val selRange = node.config[SemanticsProperties.TextSelectionRange]
+    assertTrue("Selection must stay collapsed so cursor is visible on first tap, was $selRange", selRange.collapsed)
+    assertEquals("https://example.com/watch?v=123", node.config[SemanticsProperties.EditableText].text)
+    val clearBounds = composeRule.onNodeWithTag("browser_address_clear_button").fetchSemanticsNode().boundsInRoot
+    assertTrue("Clear button should have non-zero bounds, was $clearBounds", clearBounds.width > 0f && clearBounds.height > 0f)
+    composeRule.onNodeWithTag("browser_address_clear_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun tabDrawer_opensScrolledToActiveTabAtBottom() {
+    val manyTabs =
+      (1..15).map { idx ->
+        BrowserTabState(
+          id = "tab_$idx",
+          url = "https://site$idx.example.com",
+          title = "Tab $idx"
+        )
+      }
+
+    composeRule.setContent {
+      UdmTheme {
+        Box(modifier = Modifier.height(360.dp)) {
+          LeftTabDrawerOverlay(
+            drawerFractionProvider = { 1f },
+            tabs = manyTabs,
+            activeTabId = "tab_15",
+            isReordering = false,
+            onSetReordering = {},
+            onDragDelta = {},
+            onDragRelease = {},
+            onDismiss = {},
+            onSelectTab = {},
+            onCloseTab = {},
+            onNewTab = {},
+            onCloseOtherTabs = {},
+            onCloseAllTabs = {},
+            onReorder = { _, _ -> }
+          )
+        }
+      }
+    }
+    composeRule.waitForIdle()
+
+    // Active tab #15 at the end of a long list must automatically scroll into view when drawer opens
+    composeRule.onNodeWithTag("tab_drawer_item_tab_15").assertIsDisplayed()
+  }
+
+  @Test
+  fun popupPermissionCard_isCompactAndAlignedNearBottom() {
+    val app = ApplicationProvider.getApplicationContext<UdmApplication>()
+    val vm = UdmViewModel(app)
+    vm.newBrowserTab(url = "https://video.example.com/watch")
+
+    composeRule.setContent {
+      UdmTheme {
+        BrowserScreen(viewModel = vm, onNavigateTab = {}, onExitApp = {})
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.runOnIdle {
+      vm.showPopupPrompt(
+        vm.activeBrowserTabId.value,
+        "video.example.com",
+        "https://redirect.example.net"
+      )
+    }
+    composeRule.waitForIdle()
+
+    composeRule.onNodeWithTag("popup_permission_card").assertIsDisplayed()
+    composeRule.onNodeWithTag("popup_always_allow_button").assertIsDisplayed()
+    composeRule.onNodeWithTag("popup_allow_once_button").assertIsDisplayed()
+    composeRule.onNodeWithTag("popup_block_button").assertIsDisplayed()
+
+    val density = app.resources.displayMetrics.density
+    val cardBounds = composeRule.onNodeWithTag("popup_permission_card").fetchSemanticsNode().boundsInRoot
+    val alwaysBounds = composeRule.onNodeWithTag("popup_always_allow_button").fetchSemanticsNode().boundsInRoot
+    val onceBounds = composeRule.onNodeWithTag("popup_allow_once_button").fetchSemanticsNode().boundsInRoot
+    val blockBounds = composeRule.onNodeWithTag("popup_block_button").fetchSemanticsNode().boundsInRoot
+
+    val cardHeightDp = cardBounds.height / density
+    assertTrue("Popup card should be compact (<= 140dp), was ${cardHeightDp}dp", cardHeightDp <= 140f)
+    assertTrue(
+      "All 3 popup buttons must sit on a single compact row",
+      kotlin.math.abs(alwaysBounds.top - onceBounds.top) < 12f * density &&
+        kotlin.math.abs(onceBounds.top - blockBounds.top) < 12f * density
+    )
   }
 }

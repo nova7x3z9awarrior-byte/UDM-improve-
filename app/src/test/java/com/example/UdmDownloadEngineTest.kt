@@ -9,8 +9,10 @@ import com.example.data.TransferKind
 import com.example.data.TransferStatus
 import com.example.data.UdmDatabase
 import com.example.data.UdmSettings
+import com.example.engine.DebridResolveResult
 import com.example.engine.HlsDashEngine
 import com.example.engine.HttpDownloadEngine
+import com.example.engine.TorrentDebridResolver
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -567,6 +569,262 @@ class UdmDownloadEngineTest {
     assertTrue(File(zipDone.filePath).exists())
     assertArrayEquals(payload, File(imgDone.filePath).readBytes())
     assertArrayEquals(payload, File(zipDone.filePath).readBytes())
+  }
+
+  @Test
+  fun http429RetryAfter_recoversAutomaticallyOnSubsequent200() = runBlocking {
+    val payload = deterministicPayload(4096, seedByte = 77)
+    val getAttempts = AtomicInteger(0)
+    val server = MockHttpRangeServer { req ->
+      if (req.method == "HEAD") {
+        MockResponse(
+          status = 200,
+          headers = mapOf("Content-Length" to payload.size.toString(), "Accept-Ranges" to "bytes"),
+          body = ByteArray(0)
+        )
+      } else {
+        val attempt = getAttempts.incrementAndGet()
+        if (attempt == 1) {
+          MockResponse(
+            status = 429,
+            headers = mapOf("Retry-After" to "1", "Content-Length" to "0"),
+            body = ByteArray(0)
+          )
+        } else {
+          MockResponse(
+            status = 200,
+            headers = mapOf("Content-Length" to payload.size.toString()),
+            body = payload
+          )
+        }
+      }
+    }
+    activeServer = server
+
+    val targetFile = File(engine.baseDownloadDir(), "ratelimited.bin")
+    val entity =
+      DownloadEntity(
+        id = "dl_429_recover",
+        title = "ratelimited.bin",
+        url = server.url("/ratelimited.bin"),
+        filePath = targetFile.absolutePath,
+        partsCount = 1
+      )
+    engine.enqueueAndStart(entity, defaultTestSettings)
+
+    val done = awaitStatus("dl_429_recover") { it.status == TransferStatus.FINISHED }
+    assertEquals(2, getAttempts.get())
+    assertArrayEquals(payload, File(done.filePath).readBytes())
+  }
+
+  @Test
+  fun torrentDebridResolver_requiresKeysAndResolvesRealDebridMagnet() = runBlocking {
+    val resolverNoAuth = TorrentDebridResolver(context = context, client = client)
+    val missingRes =
+      resolverNoAuth.resolveMagnetOrTorrent(
+        magnetOrUrl = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample",
+        infoHash = "0123456789abcdef0123456789abcdef01234567",
+        settings = UdmSettings()
+      )
+    assertTrue(missingRes is DebridResolveResult.Failure)
+    assertFalse((missingRes as DebridResolveResult.Failure).retryable)
+
+    val server = MockHttpRangeServer { req ->
+      when {
+        req.path == "/rest/1.0/torrents/addMagnet" ->
+          MockResponse(
+            status = 200,
+            headers = mapOf("Content-Type" to "application/json"),
+            body = """{"id":"rd_tor_42"}""".toByteArray()
+          )
+        req.path == "/rest/1.0/torrents/info/rd_tor_42" ->
+          MockResponse(
+            status = 200,
+            headers = mapOf("Content-Type" to "application/json"),
+            body =
+              """
+              {
+                "id": "rd_tor_42",
+                "status": "downloaded",
+                "progress": 100,
+                "files": [{"id": 1, "path": "/Sample.mkv"}],
+                "links": ["https://real-debrid.com/d/RESTRICTED123"]
+              }
+              """.trimIndent().toByteArray()
+          )
+        req.path == "/rest/1.0/torrents/selectFiles/rd_tor_42" ->
+          MockResponse(status = 204, body = ByteArray(0))
+        req.path == "/rest/1.0/unrestrict/link" ->
+          MockResponse(
+            status = 200,
+            headers = mapOf("Content-Type" to "application/json"),
+            body =
+              """
+              {
+                "download": "https://cdn.real-debrid.example/Sample.mkv",
+                "filename": "Sample.mkv",
+                "filesize": 1048576,
+                "mimeType": "video/x-matroska"
+              }
+              """.trimIndent().toByteArray()
+          )
+        else -> MockResponse(status = 404, body = ByteArray(0))
+      }
+    }
+    activeServer = server
+
+    val resolver =
+      TorrentDebridResolver(
+        context = context,
+        client = client,
+        realDebridBaseUrl = server.url("/rest/1.0"),
+        decryptToken = { raw -> raw }
+      )
+    val resolved =
+      resolver.resolveMagnetOrTorrent(
+        magnetOrUrl = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample",
+        infoHash = "0123456789abcdef0123456789abcdef01234567",
+        selectedFilePaths = setOf("Sample.mkv"),
+        settings = UdmSettings(realDebridTokenEnc = "test_rd_token")
+      )
+    assertTrue(resolved is DebridResolveResult.Success)
+    val downloads = (resolved as DebridResolveResult.Success).downloads
+    assertEquals(1, downloads.size)
+    assertEquals("Real-Debrid", downloads[0].provider)
+    assertEquals("https://cdn.real-debrid.example/Sample.mkv", downloads[0].directUrl)
+    assertEquals("Sample.mkv", downloads[0].fileName)
+    assertEquals(1048576L, downloads[0].fileSize)
+  }
+
+  @Test
+  fun concurrentSameNameDownloads_neverShareStagingOrMixFileBytes() = runBlocking {
+    val payloadA = deterministicPayload(640 * 1024, seedByte = 17)
+    val payloadB = deterministicPayload(640 * 1024, seedByte = 93)
+    val server = MockHttpRangeServer { req ->
+      val body = if (req.path.startsWith("/a")) payloadA else payloadB
+      if (req.method == "HEAD") {
+        MockResponse(
+          status = 200,
+          headers = mapOf(
+            "Content-Length" to body.size.toString(),
+            "Accept-Ranges" to "bytes",
+            "Content-Type" to "video/mp4"
+          ),
+          body = ByteArray(0)
+        )
+      } else {
+        val range = req.headers["range"]
+        if (range != null) {
+          val bounds = range.removePrefix("bytes=").split('-')
+          val start = bounds[0].toInt()
+          val end = bounds.getOrNull(1)?.toIntOrNull() ?: (body.size - 1)
+          val slice = body.copyOfRange(start, end + 1)
+          MockResponse(
+            status = 206,
+            headers = mapOf(
+              "Content-Length" to slice.size.toString(),
+              "Content-Range" to "bytes $start-$end/${body.size}",
+              "Accept-Ranges" to "bytes",
+              "Content-Type" to "video/mp4"
+            ),
+            body = slice,
+            throttleAfterBytes = 32 * 1024,
+            throttleDelayMs = 15
+          )
+        } else {
+          MockResponse(
+            status = 200,
+            headers = mapOf("Content-Length" to body.size.toString(), "Content-Type" to "video/mp4"),
+            body = body
+          )
+        }
+      }
+    }
+    activeServer = server
+
+    val concSettings = UdmSettings(partsCount = 4, maxConcurrentDownloads = 4, retryDelayMinutes = 0, sortByTypeSubfolders = false)
+    val itemA =
+      DownloadEntity(
+        id = "dl_same_a",
+        title = "same_video.mp4",
+        url = server.url("/a/video.mp4"),
+        mimeType = "video/mp4",
+        kind = TransferKind.DIRECT,
+        partsCount = 4
+      )
+    val itemB =
+      DownloadEntity(
+        id = "dl_same_b",
+        title = "same_video.mp4",
+        url = server.url("/b/video.mp4"),
+        mimeType = "video/mp4",
+        kind = TransferKind.DIRECT,
+        partsCount = 4
+      )
+    engine.enqueueAndStart(itemA, concSettings)
+    engine.enqueueAndStart(itemB, concSettings)
+
+    val doneA = awaitStatus("dl_same_a", timeoutMs = 15_000L) { it.status == TransferStatus.FINISHED }
+    val doneB = awaitStatus("dl_same_b", timeoutMs = 15_000L) { it.status == TransferStatus.FINISHED }
+
+    assertTrue("Two concurrent identical names must get distinct files", doneA.filePath != doneB.filePath)
+    assertArrayEquals(payloadA, File(doneA.filePath).readBytes())
+    assertArrayEquals(payloadB, File(doneB.filePath).readBytes())
+  }
+
+  @Test
+  fun hlsByteRange_slicesServerHttp200InsteadOfDuplicatingFullBody() = runBlocking {
+    val seg0 = ByteArray(188 * 2) { i -> if (i % 188 == 0) 0x47 else ((i * 7) and 0xFF).toByte() }
+    val seg1 = ByteArray(188 * 2) { i -> if (i % 188 == 0) 0x47 else ((i * 19 + 5) and 0xFF).toByte() }
+    val fullStream = seg0 + seg1
+    lateinit var srv: MockHttpRangeServer
+    srv = MockHttpRangeServer { req ->
+      when {
+        req.path.endsWith(".m3u8") -> {
+          val m3u8 =
+            """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:4
+            #EXTINF:4.0,
+            #EXT-X-BYTERANGE:${seg0.size}@0
+            media.ts
+            #EXTINF:4.0,
+            #EXT-X-BYTERANGE:${seg1.size}@${seg0.size}
+            media.ts
+            #EXT-X-ENDLIST
+            """.trimIndent().toByteArray()
+          MockResponse(
+            status = 200,
+            headers = mapOf("Content-Type" to "application/x-mpegURL", "Content-Length" to m3u8.size.toString()),
+            body = m3u8
+          )
+        }
+        else -> {
+          // Deliberately ignore Range header and return 200 full resource
+          MockResponse(
+            status = 200,
+            headers = mapOf("Content-Type" to "video/mp2t", "Content-Length" to fullStream.size.toString()),
+            body = fullStream
+          )
+        }
+      }
+    }
+    activeServer = srv
+
+    val item =
+      DownloadEntity(
+        id = "dl_hls_byterange_200",
+        title = "clip.mp4",
+        url = srv.url("/master.m3u8"),
+        mimeType = "application/x-mpegURL",
+        kind = TransferKind.HLS
+      )
+    engine.enqueueAndStart(item, defaultTestSettings)
+
+    val done = awaitStatus("dl_hls_byterange_200", timeoutMs = 10_000L) { it.status == TransferStatus.FINISHED }
+    val bytes = File(done.filePath).readBytes()
+    assertArrayEquals("Byte-range HTTP 200 responses must be sliced cleanly to exact segment length", fullStream, bytes)
+    assertTrue("Fallback TS container must not keep .mp4 extension", done.filePath.endsWith(".ts"))
   }
 }
 

@@ -2,6 +2,7 @@ package com.example.ui.transfers
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -184,7 +185,10 @@ fun TorrentSelectionDialog(
             Text("Deselect all", color = colors.textSecondary, fontSize = 12.sp)
           }
         }
-        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
+        LazyColumn(
+          flingBehavior = ScrollableDefaults.flingBehavior(),
+          modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
+        ) {
           itemsIndexed(files, key = { idx, e -> "${idx}_${e.path}" }, contentType = { _, _ -> "torrent_file" }) { idx, entry ->
             Row(
               modifier =
@@ -274,6 +278,7 @@ fun ExtractionFormatsDialog(
         )
       } else {
         LazyColumn(
+          flingBehavior = ScrollableDefaults.flingBehavior(),
           modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {

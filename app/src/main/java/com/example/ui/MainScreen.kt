@@ -2,11 +2,22 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Intent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,8 +73,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -186,30 +200,51 @@ fun MainScreen(
             else it.statusBarsPadding().padding(innerPadding)
           }
     ) {
-      stateHolder.SaveableStateProvider(key = currentTab.route) {
-        when (currentTab) {
-          MainTab.TRANSFERS ->
-            TransfersScreen(
-              viewModel = viewModel,
-              onNavigateTab = { viewModel.selectMainTab(it) }
-            )
-          MainTab.SEARCH ->
-            SearchScreen(viewModel = viewModel)
-          MainTab.BROWSER ->
-            BrowserScreen(
-              viewModel = viewModel,
-              onNavigateTab = { viewModel.selectMainTab(it) },
-              onExitApp = onExitApp
-            )
-          MainTab.FEEDS ->
-            FeedsTabScreen(viewModel = viewModel)
-          MainTab.ASSISTANT ->
-            AssistantTabScreen(
-              viewModel = viewModel,
-              onOpenSettings = { viewModel.selectMainTab(MainTab.SETTINGS) }
-            )
-          MainTab.SETTINGS ->
-            SettingsScreen(viewModel = viewModel)
+      AnimatedContent(
+        targetState = currentTab,
+        transitionSpec = {
+          val initIdx = bottomTabs.indexOf(initialState).coerceAtLeast(0)
+          val tgtIdx = bottomTabs.indexOf(targetState).coerceAtLeast(0)
+          val dir = if (tgtIdx >= initIdx) 1 else -1
+          val enter =
+            fadeIn(tween(durationMillis = 125)) +
+              slideInHorizontally(tween(durationMillis = 135)) { width ->
+                (width * 0.025f * dir).roundToInt()
+              }
+          val exit =
+            fadeOut(tween(durationMillis = 95)) +
+              slideOutHorizontally(tween(durationMillis = 115)) { width ->
+                (-width * 0.025f * dir).roundToInt()
+              }
+          enter togetherWith exit
+        },
+        label = "main_tab_transition"
+      ) { tab ->
+        stateHolder.SaveableStateProvider(key = tab.route) {
+          when (tab) {
+            MainTab.TRANSFERS ->
+              TransfersScreen(
+                viewModel = viewModel,
+                onNavigateTab = { viewModel.selectMainTab(it) }
+              )
+            MainTab.SEARCH ->
+              SearchScreen(viewModel = viewModel)
+            MainTab.BROWSER ->
+              BrowserScreen(
+                viewModel = viewModel,
+                onNavigateTab = { viewModel.selectMainTab(it) },
+                onExitApp = onExitApp
+              )
+            MainTab.FEEDS ->
+              FeedsTabScreen(viewModel = viewModel)
+            MainTab.ASSISTANT ->
+              AssistantTabScreen(
+                viewModel = viewModel,
+                onOpenSettings = { viewModel.selectMainTab(MainTab.SETTINGS) }
+              )
+            MainTab.SETTINGS ->
+              SettingsScreen(viewModel = viewModel)
+          }
         }
       }
     }
@@ -267,17 +302,30 @@ private fun BottomNavItem(
   modifier: Modifier = Modifier
 ) {
   val colors = LocalUdmColors.current
+  val haptic = LocalHapticFeedback.current
   val pillBg by
     animateColorAsState(
       targetValue = if (selected) colors.accentContainer else colors.card.copy(alpha = 0f),
-      animationSpec = tween(durationMillis = 150),
+      animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
       label = "nav_pill"
     )
   val contentColor by
     animateColorAsState(
       targetValue = if (selected) colors.accent else colors.textSecondary,
-      animationSpec = tween(durationMillis = 150),
+      animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
       label = "nav_tint"
+    )
+  val iconScale by
+    animateFloatAsState(
+      targetValue = if (selected) 1.08f else 1.0f,
+      animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+      label = "nav_icon_scale"
+    )
+  val pillScaleX by
+    animateFloatAsState(
+      targetValue = if (selected) 1.0f else 0.86f,
+      animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
+      label = "nav_pill_scale"
     )
 
   Column(
@@ -286,7 +334,12 @@ private fun BottomNavItem(
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
-          onClick = onClick
+          onClick = {
+            if (!selected) {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            onClick()
+          }
         )
         .padding(vertical = 4.dp)
         .testTag("bottom_nav_${tab.route}"),
@@ -297,6 +350,7 @@ private fun BottomNavItem(
       modifier =
         Modifier.width(58.dp)
           .height(32.dp)
+          .graphicsLayer { scaleX = pillScaleX }
           .drawWithCache {
             val cr = CornerRadius(16.dp.toPx(), 16.dp.toPx())
             val pillColor = pillBg
@@ -312,14 +366,17 @@ private fun BottomNavItem(
         imageVector = icon,
         contentDescription = tab.label,
         tint = contentColor,
-        modifier = Modifier.size(22.dp)
+        modifier = Modifier.size(22.dp).graphicsLayer {
+          scaleX = iconScale
+          scaleY = iconScale
+        }
       )
     }
     Spacer(Modifier.height(2.dp))
     Text(
       text = tab.label,
       style = MaterialTheme.typography.labelSmall,
-      color = if (selected) colors.accent else colors.textSecondary,
+      color = contentColor,
       fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
       fontSize = 11.5.sp,
       maxLines = 1
@@ -338,6 +395,7 @@ private fun FeedsTabScreen(viewModel: UdmViewModel) {
   val feedsListState = rememberLazyListState()
   LazyColumn(
     state = feedsListState,
+    flingBehavior = ScrollableDefaults.flingBehavior(),
     modifier = Modifier.fillMaxSize().background(colors.background),
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -508,7 +566,12 @@ private fun AssistantTabScreen(
       }
     } else {
       val assistantListState = rememberLazyListState()
-      LazyColumn(state = assistantListState, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      LazyColumn(
+        state = assistantListState,
+        flingBehavior = ScrollableDefaults.flingBehavior(),
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
         items(messages.size, key = { it }, contentType = { "assistant_msg" }) { idx ->
           val (role, text) = messages[idx]
           val bubbleBg = if (role == "You") colors.accentContainer else colors.card

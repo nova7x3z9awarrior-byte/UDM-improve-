@@ -6,6 +6,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.StringReader
@@ -67,7 +68,8 @@ data class DashRepresentation(
 data class StreamDownloadResult(
   val success: Boolean,
   val errorMessage: String? = null,
-  val resolvedMimeType: String = "video/mp4"
+  val resolvedMimeType: String = "video/mp4",
+  val preferredExtension: String = "mp4"
 )
 
 /**
@@ -323,7 +325,7 @@ class HlsDashEngine(
 
       val periods = directChildren(root, "Period")
       for (period in periods) {
-        val periodDur = parseIsoDurationSeconds(period.getAttribute("duration")) ?: mpdDurationSec ?: 60.0
+        val periodDur = parseIsoDurationSeconds(period.getAttribute("duration")) ?: mpdDurationSec ?: 600.0
         val periodBase = directChildText(period, "BaseURL")?.let { resolveUrl(mpdBaseUrl, it) } ?: mpdBaseUrl
         val adaptationSets = directChildren(period, "AdaptationSet")
         for (asEl in adaptationSets) {
@@ -384,7 +386,7 @@ class HlsDashEngine(
                 }
               } else if (durationAttr > 0L && mediaAttr.isNotBlank()) {
                 val segSec = durationAttr.toDouble() / timescale.toDouble()
-                val count = kotlin.math.ceil(periodDur / segSec.coerceAtLeast(0.5)).toInt().coerceIn(1, 2000)
+                val count = kotlin.math.ceil(periodDur / segSec.coerceAtLeast(0.5)).toInt().coerceIn(1, 20_000)
                 for (idx in 0 until count) {
                   val num = startNumber + idx
                   val time = idx * durationAttr
@@ -436,30 +438,49 @@ class HlsDashEngine(
     playlistUrl: String,
     outputFile: File,
     headers: Map<String, String>,
-    concurrency: Int = 6,
+    concurrency: Int = 8,
     preferredQuality: String = "1080p",
     isCancelled: () -> Boolean,
     onProgress: (downloadedBytes: Long, completedSegments: Int, totalSegments: Int, speedBps: Long) -> Unit
-  ): Boolean {
+  ): StreamDownloadResult {
     val variants = inspectHlsVariants(playlistUrl, headers)
     val chosenVariant = pickBestVariant(variants, preferredQuality)
     val targetUrl = chosenVariant?.url ?: playlistUrl
     val segments = parseHlsSegments(targetUrl, headers)
-    if (segments.isEmpty()) return false
+    if (segments.isEmpty()) {
+      return StreamDownloadResult(false, "HLS playlist contains no downloadable segments")
+    }
 
     val keyCache = ConcurrentHashMap<String, ByteArray>()
     val initCache = ConcurrentHashMap<String, ByteArray>()
-    val writtenInits = HashSet<String>()
     val startNs = System.nanoTime()
     var totalWritten = 0L
-    val sem = Semaphore(concurrency.coerceIn(1, 12))
+    val effectiveConcurrency = concurrency.coerceIn(1, 16)
+    val sem = Semaphore(effectiveConcurrency)
 
     outputFile.parentFile?.mkdirs()
-    BufferedOutputStream(FileOutputStream(outputFile, false), 128 * 1024).use { out ->
-      val batchSize = concurrency.coerceIn(1, 12)
+    val groupFiles = ArrayList<File>()
+    var currentGroupFile: File? = null
+    var currentOut: BufferedOutputStream? = null
+    var currentInitKey: String? = null
+    var detectedIsoBmff = segments.any { it.initSegmentUrl != null }
+    var detectedMpegTs = false
+
+    fun openNewGroup(): BufferedOutputStream {
+      currentOut?.flush()
+      currentOut?.close()
+      val grp = File(outputFile.parentFile, "${outputFile.name}.hlsgrp_${groupFiles.size}")
+      groupFiles.add(grp)
+      currentGroupFile = grp
+      return BufferedOutputStream(FileOutputStream(grp, false), 256 * 1024).also { currentOut = it }
+    }
+
+    try {
+      var activeOut = openNewGroup()
+      val batchSize = effectiveConcurrency
       var idx = 0
       while (idx < segments.size) {
-        if (isCancelled()) return false
+        if (isCancelled()) return StreamDownloadResult(false, "Paused")
         val end = (idx + batchSize).coerceAtMost(segments.size)
         val batchIndices = idx until end
 
@@ -490,6 +511,7 @@ class HlsDashEngine(
                       seg.byteRangeLength,
                       isCancelled = isCancelled
                     ) ?: return@withPermit null
+                  if (raw.isEmpty()) return@withPermit null
                   val plain =
                     if (seg.keyUrl != null && seg.ivBytes != null) {
                       val keyBytes =
@@ -510,15 +532,28 @@ class HlsDashEngine(
           }
 
         for (entry in batchBytes) {
-          val (seg, initBytes, plain) = entry ?: return false
-          if (initBytes != null && seg.initSegmentUrl != null) {
-            val initKey = "${seg.initSegmentUrl}_${seg.initByteRangeStart}"
-            if (seg.isDiscontinuity || writtenInits.add(initKey)) {
-              out.write(initBytes)
-              totalWritten += initBytes.size
+          val (seg, initBytes, plain) = entry ?: return StreamDownloadResult(false, "HLS stream segment error")
+          if (!detectedMpegTs && !detectedIsoBmff) {
+            when {
+              isLikelyMpegTs(plain) -> detectedMpegTs = true
+              isLikelyIsoBmff(initBytes ?: plain) -> detectedIsoBmff = true
             }
           }
-          out.write(plain)
+          val initKey = seg.initSegmentUrl?.let { "${it}_${seg.initByteRangeStart}_${seg.initByteRangeLength}" }
+          val groupAlreadyHasData = (currentGroupFile?.length() ?: 0L) > 0L || totalWritten > 0L
+          val needsNewGroup =
+            (seg.isDiscontinuity && groupAlreadyHasData) ||
+              (initKey != null && currentInitKey != null && initKey != currentInitKey)
+          if (needsNewGroup) {
+            activeOut = openNewGroup()
+            currentInitKey = null
+          }
+          if (initBytes != null && initKey != null && initKey != currentInitKey) {
+            activeOut.write(initBytes)
+            totalWritten += initBytes.size
+            currentInitKey = initKey
+          }
+          activeOut.write(plain)
           totalWritten += plain.size
         }
 
@@ -526,16 +561,69 @@ class HlsDashEngine(
         val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.1)
         onProgress(totalWritten, idx, segments.size, (totalWritten / elapsedSec).toLong())
       }
-      out.flush()
+      activeOut.flush()
+      activeOut.close()
+      currentOut = null
+
+      val nonEmptyGroups = groupFiles.filter { it.exists() && it.length() > 0L }
+      if (nonEmptyGroups.isEmpty()) {
+        return StreamDownloadResult(false, "Downloaded HLS stream is empty")
+      }
+
+      // Always try remuxing TS/discontinuity/fMP4 groups into a single clean fast-start MP4 with monotonic PTS
+      val remuxTmp = File(outputFile.parentFile, "${outputFile.name}.remux.mp4")
+      if (remuxTmp.exists()) remuxTmp.delete()
+      val remuxed = remuxMediaGroupsToMp4(nonEmptyGroups, remuxTmp)
+      if (remuxed && remuxTmp.exists() && remuxTmp.length() > 0L) {
+        if (outputFile.exists()) outputFile.delete()
+        if (!remuxTmp.renameTo(outputFile)) {
+          DownloadStorageHelper.copyStreamFast(FileInputStream(remuxTmp), FileOutputStream(outputFile))
+          remuxTmp.delete()
+        }
+        return StreamDownloadResult(
+          success = true,
+          resolvedMimeType = "video/mp4",
+          preferredExtension = "mp4"
+        )
+      } else {
+        remuxTmp.delete()
+      }
+
+      // Fallback when platform MediaMuxer is unavailable (e.g., JVM tests or exotic codecs)
+      if (outputFile.exists()) outputFile.delete()
+      if (nonEmptyGroups.size == 1) {
+        val single = nonEmptyGroups.first()
+        if (!single.renameTo(outputFile)) {
+          BufferedOutputStream(FileOutputStream(outputFile, false), 256 * 1024).use { out ->
+            FileInputStream(single).use { input -> DownloadStorageHelper.copyStreamFast(input, out) }
+            out.flush()
+          }
+        }
+      } else {
+        BufferedOutputStream(FileOutputStream(outputFile, false), 256 * 1024).use { out ->
+          nonEmptyGroups.forEach { grp ->
+            FileInputStream(grp).use { input -> DownloadStorageHelper.copyStreamFast(input, out) }
+          }
+          out.flush()
+        }
+      }
+      val fallbackIsTs = detectedMpegTs || !detectedIsoBmff
+      return StreamDownloadResult(
+        success = outputFile.exists() && outputFile.length() > 0L,
+        resolvedMimeType = if (fallbackIsTs) "video/mp2t" else "video/mp4",
+        preferredExtension = if (fallbackIsTs) "ts" else "mp4"
+      )
+    } finally {
+      runCatching { currentOut?.close() }
+      groupFiles.forEach { runCatching { if (it.exists()) it.delete() } }
     }
-    return true
   }
 
   suspend fun downloadDashToFile(
     mpdUrl: String,
     outputFile: File,
     headers: Map<String, String>,
-    concurrency: Int = 6,
+    concurrency: Int = 8,
     preferredQuality: String = "1080p",
     isCancelled: () -> Boolean,
     onProgress: (downloadedBytes: Long, completedSegments: Int, totalSegments: Int, speedBps: Long) -> Unit
@@ -576,18 +664,19 @@ class HlsDashEngine(
     var bytesCount = 0L
 
     outputFile.parentFile?.mkdirs()
-    val videoTemp = if (secondary != null) File(outputFile.parentFile, "${outputFile.name}.dashv.mp4") else outputFile
+    val videoTemp = File(outputFile.parentFile, "${outputFile.name}.dashv.mp4")
     val audioTemp = if (secondary != null) File(outputFile.parentFile, "${outputFile.name}.dasha.m4a") else null
 
     suspend fun downloadTrack(rep: DashRepresentation, target: File): Boolean {
-      val sem = Semaphore(concurrency.coerceIn(1, 12))
-      BufferedOutputStream(FileOutputStream(target, false), 128 * 1024).use { out ->
+      val effectiveConc = concurrency.coerceIn(1, 16)
+      val sem = Semaphore(effectiveConc)
+      BufferedOutputStream(FileOutputStream(target, false), 256 * 1024).use { out ->
         if (!rep.initUrl.isNullOrBlank()) {
           val initBytes = fetchBytesWithRetry(rep.initUrl, headers, isCancelled = isCancelled) ?: return false
           out.write(initBytes)
           bytesCount += initBytes.size
         }
-        val batchSize = concurrency.coerceIn(1, 12)
+        val batchSize = effectiveConc
         var i = 0
         while (i < rep.segmentUrls.size) {
           if (isCancelled()) return false
@@ -618,31 +707,190 @@ class HlsDashEngine(
       return true
     }
 
-    val vOk = downloadTrack(primary, videoTemp)
-    if (!vOk || isCancelled()) {
-      if (secondary != null) videoTemp.delete()
-      return StreamDownloadResult(false, if (isCancelled()) "Paused" else "Failed fetching DASH video segments")
-    }
-    if (secondary != null && audioTemp != null) {
-      val aOk = downloadTrack(secondary, audioTemp)
-      if (!aOk || isCancelled()) {
-        videoTemp.delete()
-        audioTemp.delete()
-        return StreamDownloadResult(false, if (isCancelled()) "Paused" else "Failed fetching DASH audio segments")
+    try {
+      val vOk = downloadTrack(primary, videoTemp)
+      if (!vOk || isCancelled()) {
+        return StreamDownloadResult(false, if (isCancelled()) "Paused" else "Failed fetching DASH video segments")
       }
-      val muxed = muxAudioVideoMp4(videoTemp, audioTemp, outputFile)
-      if (!muxed) {
-        if (outputFile.exists()) outputFile.delete()
-        if (!videoTemp.renameTo(outputFile)) {
-          videoTemp.copyTo(outputFile, overwrite = true)
-          videoTemp.delete()
+      if (secondary != null && audioTemp != null) {
+        val aOk = downloadTrack(secondary, audioTemp)
+        if (!aOk || isCancelled()) {
+          return StreamDownloadResult(false, if (isCancelled()) "Paused" else "Failed fetching DASH audio segments")
+        }
+        val muxed = muxAudioVideoMp4(videoTemp, audioTemp, outputFile)
+        if (!muxed) {
+          if (outputFile.exists()) outputFile.delete()
+          if (!videoTemp.renameTo(outputFile)) {
+            FileInputStream(videoTemp).use { input ->
+              FileOutputStream(outputFile).use { out -> DownloadStorageHelper.copyStreamFast(input, out) }
+            }
+          }
         }
       } else {
-        videoTemp.delete()
+        // Remux single-track fMP4 to clean seekable MP4 when MediaMuxer is available
+        val remuxed = remuxMediaGroupsToMp4(listOf(videoTemp), outputFile)
+        if (!remuxed || !outputFile.exists() || outputFile.length() <= 0L) {
+          if (outputFile.exists()) outputFile.delete()
+          if (!videoTemp.renameTo(outputFile)) {
+            FileInputStream(videoTemp).use { input ->
+              FileOutputStream(outputFile).use { out -> DownloadStorageHelper.copyStreamFast(input, out) }
+            }
+          }
+        }
       }
-      audioTemp.delete()
+      return StreamDownloadResult(
+        success = outputFile.exists() && outputFile.length() > 0L,
+        resolvedMimeType = primary.mimeType.ifBlank { "video/mp4" },
+        preferredExtension = "mp4"
+      )
+    } finally {
+      if (videoTemp.exists()) videoTemp.delete()
+      if (audioTemp != null && audioTemp.exists()) audioTemp.delete()
     }
-    return StreamDownloadResult(true, resolvedMimeType = primary.mimeType.ifBlank { "video/mp4" })
+  }
+
+  private fun isLikelyMpegTs(bytes: ByteArray): Boolean {
+    if (bytes.size < 4 || bytes[0].toInt() and 0xFF != 0x47) return false
+    return bytes.size < 189 || (bytes[188].toInt() and 0xFF == 0x47)
+  }
+
+  private fun isLikelyIsoBmff(bytes: ByteArray): Boolean {
+    if (bytes.size < 8) return false
+    val tag = String(bytes, 4, 4, Charsets.US_ASCII)
+    return tag == "ftyp" || tag == "styp" || tag == "moof" || tag == "sidx"
+  }
+
+  /**
+   * Remuxes one or more TS/fMP4 discontinuity groups into a single standard MP4 with
+   * normalized monotonic timestamps across #EXT-X-DISCONTINUITY boundaries and mid-stream PTS jumps.
+   */
+  private fun remuxMediaGroupsToMp4(groupFiles: List<File>, outFile: File): Boolean {
+    if (groupFiles.isEmpty()) return false
+    var muxer: MediaMuxer? = null
+    return runCatching {
+      var outVideoIdx = -1
+      var outAudioIdx = -1
+      var bufSize = 2 * 1024 * 1024
+      var timelineAnchorUs = 0L
+      var lastOverallMaxOutPtsUs = 0L
+
+      val firstEx = MediaExtractor()
+      try {
+        firstEx.setDataSource(groupFiles.first().absolutePath)
+        var vFormat: MediaFormat? = null
+        var aFormat: MediaFormat? = null
+        for (i in 0 until firstEx.trackCount) {
+          val fmt = firstEx.getTrackFormat(i)
+          val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
+          val maxInput =
+            if (fmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+              runCatching { fmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) }.getOrDefault(0)
+            } else 0
+          if (maxInput > bufSize) bufSize = maxInput + 65536
+          if (mime.startsWith("video/") && vFormat == null) vFormat = fmt
+          else if (mime.startsWith("audio/") && aFormat == null) aFormat = fmt
+        }
+        if (vFormat == null && aFormat == null) return false
+
+        muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        if (vFormat != null) outVideoIdx = muxer!!.addTrack(vFormat)
+        if (aFormat != null) outAudioIdx = muxer!!.addTrack(aFormat)
+        muxer!!.start()
+      } finally {
+        runCatching { firstEx.release() }
+      }
+
+      var buf = ByteBuffer.allocate(bufSize)
+      val info = MediaCodec.BufferInfo()
+
+      for (grpFile in groupFiles) {
+        val ex = MediaExtractor()
+        try {
+          ex.setDataSource(grpFile.absolutePath)
+          var grpVideoTrack = -1
+          var grpAudioTrack = -1
+          for (i in 0 until ex.trackCount) {
+            val mime = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
+            if (mime.startsWith("video/") && grpVideoTrack < 0 && outVideoIdx >= 0) {
+              grpVideoTrack = i
+              ex.selectTrack(i)
+            } else if (mime.startsWith("audio/") && grpAudioTrack < 0 && outAudioIdx >= 0) {
+              grpAudioTrack = i
+              ex.selectTrack(i)
+            }
+          }
+          if (grpVideoTrack < 0 && grpAudioTrack < 0) continue
+
+          var groupBaseRawUs = -1L
+          var lastVideoRawUs = -1L
+          var lastAudioRawUs = -1L
+          var intraJumpShiftUs = 0L
+          var groupMaxRelativeOutUs = 0L
+
+          while (true) {
+            val trackIdx = ex.sampleTrackIndex
+            if (trackIdx < 0) break
+            val outTrackIdx =
+              when (trackIdx) {
+                grpVideoTrack -> outVideoIdx
+                grpAudioTrack -> outAudioIdx
+                else -> -1
+              }
+            if (outTrackIdx < 0) {
+              ex.advance()
+              continue
+            }
+
+            var sampleSize =
+              try {
+                ex.readSampleData(buf, 0)
+              } catch (_: IllegalArgumentException) {
+                buf = ByteBuffer.allocate(buf.capacity() * 2)
+                ex.readSampleData(buf, 0)
+              }
+            if (sampleSize < 0) break
+
+            val rawPtsUs = ex.sampleTime.coerceAtLeast(0L)
+            if (groupBaseRawUs < 0L) {
+              groupBaseRawUs = rawPtsUs
+            }
+
+            val isVideo = trackIdx == grpVideoTrack
+            val prevTrackRawUs = if (isVideo) lastVideoRawUs else lastAudioRawUs
+            if (prevTrackRawUs >= 0L) {
+              val rawDelta = rawPtsUs - prevTrackRawUs
+              // Detect sudden mid-stream timestamp reset or multi-second ad-splice gap
+              if (rawDelta < -1_500_000L || rawDelta > 4_000_000L) {
+                val expectedNextRaw = prevTrackRawUs + (if (isVideo) 33_333L else 21_333L)
+                intraJumpShiftUs += (expectedNextRaw - rawPtsUs)
+              }
+            }
+            if (isVideo) lastVideoRawUs = rawPtsUs else lastAudioRawUs = rawPtsUs
+
+            val relOutUs = ((rawPtsUs - groupBaseRawUs) + intraJumpShiftUs).coerceAtLeast(0L)
+            if (relOutUs > groupMaxRelativeOutUs) groupMaxRelativeOutUs = relOutUs
+            val finalPtsUs = timelineAnchorUs + relOutUs
+            if (finalPtsUs > lastOverallMaxOutPtsUs) lastOverallMaxOutPtsUs = finalPtsUs
+
+            info.offset = 0
+            info.size = sampleSize
+            info.presentationTimeUs = finalPtsUs
+            info.flags = ex.sampleFlags
+            buf.position(0)
+            buf.limit(sampleSize)
+            muxer!!.writeSampleData(outTrackIdx, buf, info)
+            ex.advance()
+          }
+          timelineAnchorUs = lastOverallMaxOutPtsUs + 33_333L
+        } finally {
+          runCatching { ex.release() }
+        }
+      }
+      lastOverallMaxOutPtsUs > 0L
+    }.getOrDefault(false).also {
+      runCatching { muxer?.stop() }
+      runCatching { muxer?.release() }
+    }
   }
 
   private fun muxAudioVideoMp4(videoFile: File, audioFile: File, outFile: File): Boolean {
@@ -656,16 +904,24 @@ class HlsDashEngine(
       var aTrackIdx = -1
       var vFormat: MediaFormat? = null
       var aFormat: MediaFormat? = null
+      var bufSize = 2 * 1024 * 1024
       for (i in 0 until videoEx.trackCount) {
         val fmt = videoEx.getTrackFormat(i)
         if (fmt.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) {
-          vTrackIdx = i; vFormat = fmt; break
+          vTrackIdx = i
+          vFormat = fmt
+          if (fmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+            bufSize = maxOf(bufSize, runCatching { fmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) }.getOrDefault(0) + 65536)
+          }
+          break
         }
       }
       for (i in 0 until audioEx.trackCount) {
         val fmt = audioEx.getTrackFormat(i)
         if (fmt.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
-          aTrackIdx = i; aFormat = fmt; break
+          aTrackIdx = i
+          aFormat = fmt
+          break
         }
       }
       if (vTrackIdx < 0 || aTrackIdx < 0 || vFormat == null || aFormat == null) return false
@@ -675,31 +931,63 @@ class HlsDashEngine(
       val outAudioIdx = muxer!!.addTrack(aFormat)
       muxer!!.start()
 
-      val buf = ByteBuffer.allocate(1024 * 1024)
+      var buf = ByteBuffer.allocate(bufSize)
       val info = MediaCodec.BufferInfo()
 
       videoEx.selectTrack(vTrackIdx)
-      while (true) {
-        val sampleSize = videoEx.readSampleData(buf, 0)
-        if (sampleSize < 0) break
-        info.offset = 0
-        info.size = sampleSize
-        info.presentationTimeUs = videoEx.sampleTime
-        info.flags = videoEx.sampleFlags
-        muxer!!.writeSampleData(outVideoIdx, buf, info)
-        videoEx.advance()
-      }
-
       audioEx.selectTrack(aTrackIdx)
-      while (true) {
-        val sampleSize = audioEx.readSampleData(buf, 0)
-        if (sampleSize < 0) break
-        info.offset = 0
-        info.size = sampleSize
-        info.presentationTimeUs = audioEx.sampleTime
-        info.flags = audioEx.sampleFlags
-        muxer!!.writeSampleData(outAudioIdx, buf, info)
-        audioEx.advance()
+
+      var vHasMore = videoEx.sampleTrackIndex >= 0
+      var aHasMore = audioEx.sampleTrackIndex >= 0
+      val vBaseRaw = if (vHasMore) videoEx.sampleTime.coerceAtLeast(0L) else 0L
+      val aBaseRaw = if (aHasMore) audioEx.sampleTime.coerceAtLeast(0L) else 0L
+      val commonBase = minOf(vBaseRaw, aBaseRaw)
+
+      // Interleave video and audio samples chronologically so players never seek across the entire file
+      while (vHasMore || aHasMore) {
+        val vPts = if (vHasMore) (videoEx.sampleTime.coerceAtLeast(0L) - commonBase).coerceAtLeast(0L) else Long.MAX_VALUE
+        val aPts = if (aHasMore) (audioEx.sampleTime.coerceAtLeast(0L) - commonBase).coerceAtLeast(0L) else Long.MAX_VALUE
+        if (vHasMore && vPts <= aPts) {
+          val sampleSize =
+            try {
+              videoEx.readSampleData(buf, 0)
+            } catch (_: IllegalArgumentException) {
+              buf = ByteBuffer.allocate(buf.capacity() * 2)
+              videoEx.readSampleData(buf, 0)
+            }
+          if (sampleSize < 0) {
+            vHasMore = false
+          } else {
+            info.offset = 0
+            info.size = sampleSize
+            info.presentationTimeUs = vPts
+            info.flags = videoEx.sampleFlags
+            buf.position(0)
+            buf.limit(sampleSize)
+            muxer!!.writeSampleData(outVideoIdx, buf, info)
+            vHasMore = videoEx.advance()
+          }
+        } else if (aHasMore) {
+          val sampleSize =
+            try {
+              audioEx.readSampleData(buf, 0)
+            } catch (_: IllegalArgumentException) {
+              buf = ByteBuffer.allocate(buf.capacity() * 2)
+              audioEx.readSampleData(buf, 0)
+            }
+          if (sampleSize < 0) {
+            aHasMore = false
+          } else {
+            info.offset = 0
+            info.size = sampleSize
+            info.presentationTimeUs = aPts
+            info.flags = audioEx.sampleFlags
+            buf.position(0)
+            buf.limit(sampleSize)
+            muxer!!.writeSampleData(outAudioIdx, buf, info)
+            aHasMore = audioEx.advance()
+          }
+        }
       }
       true
     }.getOrDefault(false).also {
@@ -726,8 +1014,10 @@ class HlsDashEngine(
 
   private fun parseIsoDurationSeconds(iso: String?): Double? {
     if (iso.isNullOrBlank()) return null
-    val m = Regex("PT(?:(\\d+(?:\\.\\d+)?)H)?(?:(\\d+(?:\\.\\d+)?)M)?(?:(\\d+(?:\\.\\d+)?)S)?").find(iso)
-      ?: return null
+    val m =
+      Regex("PT(?:(\\d+(?:\\.\\d+)?)H)?(?:(\\d+(?:\\.\\d+)?)M)?(?:(\\d+(?:\\.\\d+)?)S)?", RegexOption.IGNORE_CASE)
+        .find(iso)
+        ?: return null
     val h = m.groupValues[1].toDoubleOrNull() ?: 0.0
     val min = m.groupValues[2].toDoubleOrNull() ?: 0.0
     val s = m.groupValues[3].toDoubleOrNull() ?: 0.0
@@ -811,6 +1101,13 @@ class HlsDashEngine(
     return null
   }
 
+  private fun isHtmlErrorPayload(contentType: String?, bytes: ByteArray): Boolean {
+    if (contentType != null && contentType.contains("text/html", ignoreCase = true)) return true
+    if (bytes.isEmpty()) return true
+    val head = String(bytes, 0, minOf(bytes.size, 64), Charsets.US_ASCII).trimStart().lowercase()
+    return head.startsWith("<!doctype") || head.startsWith("<html")
+  }
+
   private suspend fun fetchBytesWithRetry(
     url: String,
     headers: Map<String, String>,
@@ -825,12 +1122,58 @@ class HlsDashEngine(
         try {
           val builder = Request.Builder().url(url)
           headers.forEach { (k, v) -> builder.header(k, v) }
-          if (byteRangeStart != null && byteRangeLength != null && byteRangeLength > 0L) {
-            builder.header("Range", "bytes=$byteRangeStart-${byteRangeStart + byteRangeLength - 1L}")
+          val hasByteRange = byteRangeStart != null && byteRangeLength != null && byteRangeLength > 0L
+          if (hasByteRange) {
+            builder.header("Range", "bytes=$byteRangeStart-${byteRangeStart!! + byteRangeLength!! - 1L}")
           }
           client.newCall(builder.build()).execute().use { resp ->
+            val contentType = resp.header("Content-Type")
             when {
-              resp.isSuccessful || resp.code == 206 -> return resp.body?.bytes()
+              resp.code == 206 -> {
+                if (hasByteRange) {
+                  val cr = resp.header("Content-Range")
+                  if (cr != null && !DownloadMetadataHelper.isValidContentRange(cr, byteRangeStart!!)) {
+                    return null
+                  }
+                }
+                val raw = resp.body?.bytes() ?: return null
+                if (isHtmlErrorPayload(contentType, raw)) return null
+                val expectedLen = byteRangeLength?.toInt()
+                return if (hasByteRange && expectedLen != null && raw.size > expectedLen) {
+                  raw.copyOfRange(0, expectedLen)
+                } else {
+                  raw
+                }
+              }
+              resp.isSuccessful -> {
+                if (hasByteRange) {
+                  // Server ignored Range header and sent HTTP 200 full resource: slice exact byte range
+                  val bodyStream = resp.body?.byteStream() ?: return null
+                  var toSkip = byteRangeStart!!
+                  val skipBuf = ByteArray(16 * 1024)
+                  while (toSkip > 0L) {
+                    val skipped = bodyStream.read(skipBuf, 0, minOf(skipBuf.size.toLong(), toSkip).toInt())
+                    if (skipped == -1) break
+                    toSkip -= skipped
+                  }
+                  if (toSkip > 0L) return null
+                  val targetLen = byteRangeLength!!.toInt()
+                  val sliced = ByteArray(targetLen)
+                  var filled = 0
+                  while (filled < targetLen) {
+                    val r = bodyStream.read(sliced, filled, targetLen - filled)
+                    if (r == -1) break
+                    filled += r
+                  }
+                  val trimmed = if (filled == targetLen) sliced else sliced.copyOf(filled)
+                  if (isHtmlErrorPayload(contentType, trimmed)) return null
+                  return trimmed
+                } else {
+                  val raw = resp.body?.bytes() ?: return null
+                  if (isHtmlErrorPayload(contentType, raw)) return null
+                  return raw
+                }
+              }
               isRetryableHttpCode(resp.code) -> true
               else -> return null
             }
