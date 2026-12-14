@@ -440,6 +440,7 @@ class HlsDashEngine(
     headers: Map<String, String>,
     concurrency: Int = 8,
     preferredQuality: String = "1080p",
+    speedLimitKbps: Int = 0,
     isCancelled: () -> Boolean,
     onProgress: (downloadedBytes: Long, completedSegments: Int, totalSegments: Int, speedBps: Long) -> Unit
   ): StreamDownloadResult {
@@ -499,6 +500,7 @@ class HlsDashEngine(
                         headers,
                         seg.initByteRangeStart,
                         seg.initByteRangeLength,
+                        speedLimitKbps = speedLimitKbps,
                         isCancelled = isCancelled
                       )?.also { if (it.isNotEmpty()) initCache.putIfAbsent(cacheKey, it) }
                         ?: return@withPermit null
@@ -509,6 +511,7 @@ class HlsDashEngine(
                       headers,
                       seg.byteRangeStart,
                       seg.byteRangeLength,
+                      speedLimitKbps = speedLimitKbps,
                       isCancelled = isCancelled
                     ) ?: return@withPermit null
                   if (raw.isEmpty()) return@withPermit null
@@ -625,6 +628,7 @@ class HlsDashEngine(
     headers: Map<String, String>,
     concurrency: Int = 8,
     preferredQuality: String = "1080p",
+    speedLimitKbps: Int = 0,
     isCancelled: () -> Boolean,
     onProgress: (downloadedBytes: Long, completedSegments: Int, totalSegments: Int, speedBps: Long) -> Unit
   ): StreamDownloadResult {
@@ -672,7 +676,7 @@ class HlsDashEngine(
       val sem = Semaphore(effectiveConc)
       BufferedOutputStream(FileOutputStream(target, false), 256 * 1024).use { out ->
         if (!rep.initUrl.isNullOrBlank()) {
-          val initBytes = fetchBytesWithRetry(rep.initUrl, headers, isCancelled = isCancelled) ?: return false
+          val initBytes = fetchBytesWithRetry(rep.initUrl, headers, speedLimitKbps = speedLimitKbps, isCancelled = isCancelled) ?: return false
           out.write(initBytes)
           bytesCount += initBytes.size
         }
@@ -687,7 +691,7 @@ class HlsDashEngine(
                 async(Dispatchers.IO) {
                   sem.withPermit {
                     if (isCancelled()) null
-                    else fetchBytesWithRetry(rep.segmentUrls[pos], headers, isCancelled = isCancelled)
+                    else fetchBytesWithRetry(rep.segmentUrls[pos], headers, speedLimitKbps = speedLimitKbps, isCancelled = isCancelled)
                   }
                 }
               }.awaitAll()
@@ -1113,6 +1117,7 @@ class HlsDashEngine(
     headers: Map<String, String>,
     byteRangeStart: Long? = null,
     byteRangeLength: Long? = null,
+    speedLimitKbps: Int = 0,
     isCancelled: () -> Boolean = { false }
   ): ByteArray? {
     val maxAttempts = 3
@@ -1139,11 +1144,16 @@ class HlsDashEngine(
                 val raw = resp.body?.bytes() ?: return null
                 if (isHtmlErrorPayload(contentType, raw)) return null
                 val expectedLen = byteRangeLength?.toInt()
-                return if (hasByteRange && expectedLen != null && raw.size > expectedLen) {
-                  raw.copyOfRange(0, expectedLen)
-                } else {
-                  raw
+                val sliced =
+                  if (hasByteRange && expectedLen != null && raw.size > expectedLen) {
+                    raw.copyOfRange(0, expectedLen)
+                  } else {
+                    raw
+                  }
+                if (speedLimitKbps > 0 && sliced.isNotEmpty()) {
+                  rateLimiter?.acquire(sliced.size, speedLimitKbps)
                 }
+                return sliced
               }
               resp.isSuccessful -> {
                 if (hasByteRange) {
@@ -1167,10 +1177,16 @@ class HlsDashEngine(
                   }
                   val trimmed = if (filled == targetLen) sliced else sliced.copyOf(filled)
                   if (isHtmlErrorPayload(contentType, trimmed)) return null
+                  if (speedLimitKbps > 0 && trimmed.isNotEmpty()) {
+                    rateLimiter?.acquire(trimmed.size, speedLimitKbps)
+                  }
                   return trimmed
                 } else {
                   val raw = resp.body?.bytes() ?: return null
                   if (isHtmlErrorPayload(contentType, raw)) return null
+                  if (speedLimitKbps > 0 && raw.isNotEmpty()) {
+                    rateLimiter?.acquire(raw.size, speedLimitKbps)
+                  }
                   return raw
                 }
               }

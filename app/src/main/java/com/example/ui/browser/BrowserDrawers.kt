@@ -819,12 +819,18 @@ private fun TabDrawerRow(
         .drawWithCache {
           val radiusPx = 12.dp.toPx()
           val cr = CornerRadius(radiusPx, radiusPx)
-          val strokePx = if (isActive) 1.5.dp.toPx() else 1.dp.toPx()
-          val half = strokePx / 2f
-          val bgColor = if (isActive) colors.raised else colors.background
-          val borderColor = if (isActive) colors.accent else colors.border
-          val borderStroke = Stroke(width = strokePx)
+          val activeStroke = 1.5.dp.toPx()
+          val normalStroke = 1.dp.toPx()
+          val activeHalf = activeStroke / 2f
+          val normalHalf = normalStroke / 2f
+          val activeStyle = Stroke(width = activeStroke)
+          val normalStyle = Stroke(width = normalStroke)
           onDrawBehind {
+            val strokePx = if (isActive) activeStroke else normalStroke
+            val half = if (isActive) activeHalf else normalHalf
+            val bgColor = if (isActive) colors.raised else colors.background
+            val borderColor = if (isActive) colors.accent else colors.border
+            val borderStroke = if (isActive) activeStyle else normalStyle
             drawRoundRect(color = bgColor, cornerRadius = cr)
             drawRoundRect(
               color = borderColor,

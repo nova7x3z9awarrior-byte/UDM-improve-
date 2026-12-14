@@ -41,13 +41,12 @@ internal val MEDIA_SCAN_JS = """
       }
       if (!window.__udmPlayMediaHookInstalled) {
         window.__udmPlayMediaHookInstalled = true;
-        document.addEventListener('play', function(ev) {
+        var reportMediaEl = function(target) {
           try {
-            var target = ev.target;
             if (target && (target.tagName === 'VIDEO' || target.tagName === 'AUDIO')) {
               var psrc = target.currentSrc || target.src;
               var ptype = target.type || (target.tagName === 'AUDIO' ? 'audio/mpeg' : 'video/mp4');
-              if (psrc && psrc.indexOf('http') === 0) {
+              if (psrc && psrc.indexOf('http') === 0 && window.UdmBridge && window.UdmBridge.onDomMediaFound) {
                 window.UdmBridge.onDomMediaFound(psrc, ptype, '');
               }
               var subTracks = target.querySelectorAll ? target.querySelectorAll('track[src]') : [];
@@ -60,7 +59,11 @@ internal val MEDIA_SCAN_JS = """
               }
             }
           } catch(e) {}
-        }, true);
+        };
+        var onMediaEvent = function(ev) { reportMediaEl(ev && ev.target); };
+        document.addEventListener('play', onMediaEvent, true);
+        document.addEventListener('loadedmetadata', onMediaEvent, true);
+        document.addEventListener('loadeddata', onMediaEvent, true);
       }
     } catch(e) {}
   })();
@@ -72,11 +75,18 @@ internal val SERVER_WATCHER_JS = """
     window.__udmServerWatcherInstalled = true;
     try {
       document.addEventListener('click', function(ev) {
-        var el = ev.target && ev.target.closest ? ev.target.closest('[data-server],[data-server-id],[data-embed],[data-source],[data-src],.server-item,.server-btn,.server,.mirror,[aria-label*="Server" i],button,a') : null;
+        var rawTarget = ev.target;
+        if (rawTarget && rawTarget.closest && rawTarget.closest('video, audio, .video-js, .vjs-control-bar, .jw-controls, .jwplayer, .plyr__controls, .plyr, .ytp-chrome-bottom, .html5-video-player, .shaka-controls-container, .dplayer-controller, .art-controls, .mejs__controls, [class*="vjs-" i], [class*="player-control" i], [id*="player" i] button')) {
+          return;
+        }
+        var el = rawTarget && rawTarget.closest ? rawTarget.closest('[data-server],[data-server-id],[data-embed],[data-source],[data-src],.server-item,.server-btn,.server,.mirror,[aria-label*="Server" i],button,a') : null;
         if (!el) return;
         var idAttr = el.getAttribute('data-server-id') || el.getAttribute('data-server') || el.getAttribute('data-embed') || el.getAttribute('data-source') || '';
         var text = (el.innerText || el.getAttribute('aria-label') || '').trim();
-        var looksLikeServer = idAttr.length > 0 || el.matches('.server-item,.server-btn,.server,.mirror') || /\b(server|mirror|source|stream|hd|fhd)\s*\d*\b/i.test(text);
+        var looksLikeServer = idAttr.length > 0 ||
+          el.matches('.server-item,.server-btn,.server,.mirror') ||
+          /\b(server|mirror|source|provider)\s*#?\d*\b/i.test(text) ||
+          /^(vidcloud|upcloud|megacloud|filemoon|streamtape|dood|voe|mixdrop)\b/i.test(text);
         if (looksLikeServer && text.length <= 60) {
           var serverId = (idAttr || text || 'server').slice(0, 48);
           if (window.__udmLastServerId !== serverId) {
@@ -207,9 +217,42 @@ internal fun applyDarkPageSetting(ws: WebSettings, dark: Boolean) {
   }
 }
 
+private val NOISY_RESOURCE_EXTENSIONS =
+  listOf(".css", ".woff", ".woff2", ".ttf", ".otf", ".svg", ".ico", ".png", ".jpg", ".jpeg", ".gif", ".webp")
+
 internal fun shouldRecordNetworkResource(url: String): Boolean {
   if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return false
   val lower = url.substringBefore('?').substringBefore('#').lowercase()
-  val noisyExts = listOf(".css", ".woff", ".woff2", ".ttf", ".otf", ".svg", ".ico", ".png", ".jpg", ".jpeg", ".gif", ".webp")
-  return noisyExts.none { lower.endsWith(it) }
+  return NOISY_RESOURCE_EXTENSIONS.none { lower.endsWith(it) }
+}
+
+private val SESSION_IDENTITY_PARAMS = setOf("v", "id", "episode", "ep", "vid", "watch", "list", "p", "page", "q")
+
+internal fun normalizeSessionPageBaseUrl(url: String): String {
+  val cleaned = url.trim().substringBefore('#')
+  if (!cleaned.startsWith("http://", true) && !cleaned.startsWith("https://", true)) {
+    return cleaned.trimEnd('/')
+  }
+  return runCatching {
+    val parsed = android.net.Uri.parse(cleaned)
+    val scheme = parsed.scheme?.lowercase().orEmpty()
+    val host = parsed.host?.lowercase().orEmpty()
+    val path = parsed.encodedPath?.trimEnd('/').orEmpty()
+    val identityPairs =
+      parsed.queryParameterNames
+        .asSequence()
+        .filter { it.lowercase() in SESSION_IDENTITY_PARAMS }
+        .sorted()
+        .mapNotNull { key ->
+          val v = parsed.getQueryParameter(key)
+          if (v.isNullOrBlank()) null else "$key=$v"
+        }
+        .toList()
+    buildString {
+      append(scheme).append("://").append(host).append(path)
+      if (identityPairs.isNotEmpty()) {
+        append('?').append(identityPairs.joinToString("&"))
+      }
+    }
+  }.getOrElse { cleaned.substringBefore('?').trimEnd('/') }
 }

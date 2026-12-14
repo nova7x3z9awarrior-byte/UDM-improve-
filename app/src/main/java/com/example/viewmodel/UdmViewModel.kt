@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.MediaStore
+import android.webkit.SslErrorHandler
 import android.webkit.WebView
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
@@ -18,7 +19,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.UdmApplication
 import com.example.data.BlockedPopupLogEntity
 import com.example.data.BookmarkEntity
-import com.example.data.BrowserTabEntity
 import com.example.data.DownloadEntity
 import com.example.data.FeedEntity
 import com.example.data.FilterListEntity
@@ -46,6 +46,7 @@ import com.example.engine.MediaSniffer
 import com.example.engine.SearchResultItem
 import com.example.engine.StorageStats
 import com.example.engine.SubtitleSearchResult
+import com.example.engine.TempCleanupResult
 import com.example.engine.TorrentFileEntry
 import com.example.engine.TorrentParser
 import com.example.engine.TransferLiveProgress
@@ -79,6 +80,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+private val BARE_DOMAIN_REGEX = Regex("^[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}(/.*)?$")
 
 class UdmViewModel(application: Application) : AndroidViewModel(application) {
   private val app = application as UdmApplication
@@ -168,6 +171,9 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
   private val _pendingPopupPrompt = MutableStateFlow<PendingPopupPrompt?>(null)
   val pendingPopupPrompt: StateFlow<PendingPopupPrompt?> = _pendingPopupPrompt.asStateFlow()
 
+  private val _pendingSslErrorPrompt = MutableStateFlow<PendingSslErrorPrompt?>(null)
+  val pendingSslErrorPrompt: StateFlow<PendingSslErrorPrompt?> = _pendingSslErrorPrompt.asStateFlow()
+
   private val _pendingDownloadConfirm = MutableStateFlow<PendingDownloadConfirm?>(null)
   val pendingDownloadConfirm: StateFlow<PendingDownloadConfirm?> = _pendingDownloadConfirm.asStateFlow()
 
@@ -212,12 +218,30 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
   private val tabPageResources = ConcurrentHashMap<String, MutableSet<String>>()
   private val tabVideoMetadata = ConcurrentHashMap<String, MutableList<MediaSniffer.VideoMetadataEntry>>()
   private val detectionSessionCounter = AtomicLong(1L)
-  @Volatile private var tabsMutatedByUser = false
   private val backNavGuard = BackNavigationGuard()
   private val webViewLruManager = WebViewLruManager()
+  private val tabDelegate =
+    BrowserTabDelegate(
+      app = app,
+      scope = viewModelScope,
+      settings = settings,
+      browserTabs = _browserTabs,
+      activeBrowserTabId = _activeBrowserTabId,
+      pendingPopupPrompt = _pendingPopupPrompt,
+      pendingSslErrorPrompt = _pendingSslErrorPrompt,
+      webViewPool = webViewPool,
+      webViewLruManager = webViewLruManager,
+      backNavGuard = backNavGuard,
+      onCancelTabInspect = { tabInspectJobs.remove(it)?.cancel() },
+      onClearTabCaches = {
+        tabPageResources.remove(it)
+        tabVideoMetadata.remove(it)
+      },
+      onEmitSnackbar = { _snackbarMessages.tryEmit(it) }
+    )
 
   init {
-    restoreSavedTabs()
+    tabDelegate.restoreSavedTabs()
     refreshSystemWarnings()
     recoverInterruptedDownloads()
     FeedSyncWorker.schedulePeriodic(app)
@@ -292,7 +316,7 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
       text.startsWith("http://", true) ||
         text.startsWith("https://", true) ||
         text.startsWith("magnet:?", true) ||
-        Regex("^[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}(/.*)?$").matches(text)
+        BARE_DOMAIN_REGEX.matches(text)
     if (looksLikeUrl && text != _dismissedClipboard.value) {
       _clipboardLink.value = text
     }
@@ -305,6 +329,9 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
 
   private fun recoverInterruptedDownloads() {
     viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        app.httpDownloadEngine.cleanOrphanedTempFiles(dryRun = false, maxAgeMs = 24L * 3600_000L)
+      }
       val s = app.settingsStore.settingsFlow.first()
       if (!s.resumeAfterRestart || s.globalPausedAll) return@launch
       val list = db.downloadDao().getAllOnce()
@@ -1300,222 +1327,70 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
 
   // --- Browser Tab Management ---
 
-  private fun disposeTabResources(tabId: String) {
-    tabInspectJobs.remove(tabId)?.cancel()
-    tabPageResources.remove(tabId)
-    tabVideoMetadata.remove(tabId)
-    webViewLruManager.removeTab(tabId)
-    val wv = webViewPool.remove(tabId) ?: return
-    val teardown = Runnable {
-      runCatching {
-        wv.stopLoading()
-        wv.onPause()
-        (wv.parent as? android.view.ViewGroup)?.removeView(wv)
-        wv.loadUrl("about:blank")
-        wv.clearHistory()
-        wv.destroy()
-      }
-    }
-    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-      teardown.run()
-    } else {
-      android.os.Handler(android.os.Looper.getMainLooper()).post(teardown)
-    }
-  }
+  private fun disposeTabResources(tabId: String) = tabDelegate.disposeTabResources(tabId)
 
-  fun touchBrowserWebView(tabId: String) {
-    webViewLruManager.touchAndEvictIfNeeded(tabId, webViewPool) { evictedId, sx, sy ->
-      updateTabState(evictedId) { tab ->
-        tab.copy(scrollX = sx, scrollY = sy, isHibernated = true)
-      }
-    }
-  }
+  fun touchBrowserWebView(tabId: String) = tabDelegate.touchBrowserWebView(tabId)
 
-  fun clearTabHibernation(tabId: String) {
-    updateTabState(tabId) { tab ->
-      if (!tab.isHibernated) tab else tab.copy(isHibernated = false)
-    }
-  }
+  fun clearTabHibernation(tabId: String) = tabDelegate.clearTabHibernation(tabId)
 
-  fun trimWebViewMemory(level: Int) {
-    webViewLruManager.trimMemory(level, _activeBrowserTabId.value, webViewPool) { evictedId, sx, sy ->
-      updateTabState(evictedId) { tab ->
-        tab.copy(scrollX = sx, scrollY = sy, isHibernated = true)
-      }
-    }
-  }
+  fun trimWebViewMemory(level: Int) = tabDelegate.trimWebViewMemory(level)
 
-  private fun restoreSavedTabs() {
-    viewModelScope.launch(Dispatchers.IO) {
-      val s = app.settingsStore.settingsFlow.first()
-      if (!s.rememberTabsOnExit || tabsMutatedByUser) return@launch
-      val saved = db.browserTabDao().getSavedNormalTabs()
-      if (saved.isNotEmpty() && !tabsMutatedByUser) {
-        val mapped =
-          saved.map {
-            BrowserTabState(id = it.id, title = it.title, url = it.url, isIncognito = false)
-          }
-        val active = saved.firstOrNull { it.isActive }?.id ?: mapped.first().id
-        _browserTabs.value = mapped
-        _activeBrowserTabId.value = active
-      }
-    }
-  }
+  fun persistNormalTabs() = tabDelegate.persistNormalTabs()
 
-  fun persistNormalTabs() {
-    viewModelScope.launch(Dispatchers.IO) {
-      val activeId = _activeBrowserTabId.value
-      val normal =
-        _browserTabs.value
-          .filter { !it.isIncognito }
-          .mapIndexed { idx, t ->
-            BrowserTabEntity(
-              id = t.id,
-              title = t.title,
-              url = t.url,
-              sortOrder = idx,
-              isIncognito = false,
-              isActive = t.id == activeId
-            )
-          }
-      db.browserTabDao().clearAll()
-      if (normal.isNotEmpty()) db.browserTabDao().saveTabs(normal)
-    }
-  }
+  fun persistNormalTabsNow() = tabDelegate.persistNormalTabsNow()
+
+  fun resolveDesktopModeForHost(urlOrHost: String, fallback: Boolean): Boolean =
+    tabDelegate.resolveDesktopModeForHost(urlOrHost, fallback)
 
   fun newBrowserTab(
     url: String = "",
     incognito: Boolean = false,
     switchToTab: Boolean = true
-  ) {
-    tabsMutatedByUser = true
-    val tab =
-      BrowserTabState(
-        id = UUID.randomUUID().toString(),
-        title = if (incognito) "Private Tab" else "New Tab",
-        url = url,
-        isIncognito = incognito,
-        desktopMode = settings.value.desktopModeDefault
-      )
-    _browserTabs.update { it + tab }
-    if (switchToTab) {
-      _activeBrowserTabId.value = tab.id
-      touchBrowserWebView(tab.id)
-    }
-    if (!incognito) persistNormalTabs()
-  }
+  ) = tabDelegate.newBrowserTab(url, incognito, switchToTab)
 
-  fun switchBrowserTab(tabId: String) {
-    tabsMutatedByUser = true
-    if (_activeBrowserTabId.value == tabId) return
-    if (_browserTabs.value.any { it.id == tabId }) {
-      _activeBrowserTabId.value = tabId
-      touchBrowserWebView(tabId)
-      persistNormalTabs()
-    }
-  }
+  fun switchBrowserTab(tabId: String) = tabDelegate.switchBrowserTab(tabId)
 
-  fun tryAcquireBackAction(): Boolean = backNavGuard.tryAcquire()
+  fun tryAcquireBackAction(): Boolean = tabDelegate.tryAcquireBackAction()
 
-  fun handleBrowserBackTabStep(): Boolean {
-    if (!backNavGuard.tryAcquire()) return true
-    val currentTabs = _browserTabs.value
-    if (currentTabs.size <= 1) return false
-    val activeId = _activeBrowserTabId.value
-    val targetToClose = currentTabs.firstOrNull { it.id == activeId }?.id ?: return false
-    closeBrowserTab(targetToClose)
-    return true
-  }
+  fun handleBrowserBackTabStep(): Boolean = tabDelegate.handleBrowserBackTabStep()
 
-  fun closeBrowserTab(tabId: String) {
-    tabsMutatedByUser = true
-    val list = _browserTabs.value
-    if (list.none { it.id == tabId }) return
-    disposeTabResources(tabId)
-    val nextId =
-      BrowserTabNavigator.selectActiveTabIdAfterClose(
-        tabs = list,
-        activeTabId = _activeBrowserTabId.value,
-        closedTabId = tabId
-      )
-    val remaining = list.filterNot { it.id == tabId }
-    if (remaining.isEmpty() || nextId == null) {
-      val fresh = BrowserTabState(id = UUID.randomUUID().toString())
-      _browserTabs.value = listOf(fresh)
-      _activeBrowserTabId.value = fresh.id
-      touchBrowserWebView(fresh.id)
-    } else {
-      _browserTabs.value = remaining
-      _activeBrowserTabId.value = nextId
-      touchBrowserWebView(nextId)
-    }
-    persistNormalTabs()
-  }
+  fun closeBrowserTab(tabId: String) = tabDelegate.closeBrowserTab(tabId)
 
-  fun closeOtherTabs(keepTabId: String) {
-    tabsMutatedByUser = true
-    val kept = _browserTabs.value.firstOrNull { it.id == keepTabId } ?: return
-    _browserTabs.value.filter { it.id != keepTabId }.forEach {
-      disposeTabResources(it.id)
-    }
-    _browserTabs.value = listOf(kept)
-    _activeBrowserTabId.value = kept.id
-    touchBrowserWebView(kept.id)
-    persistNormalTabs()
-  }
+  fun closeOtherTabs(keepTabId: String) = tabDelegate.closeOtherTabs(keepTabId)
 
-  fun closeAllTabs() {
-    tabsMutatedByUser = true
-    _browserTabs.value.forEach { disposeTabResources(it.id) }
-    val fresh = BrowserTabState(id = UUID.randomUUID().toString())
-    _browserTabs.value = listOf(fresh)
-    _activeBrowserTabId.value = fresh.id
-    touchBrowserWebView(fresh.id)
-    persistNormalTabs()
-  }
+  fun closeAllTabs() = tabDelegate.closeAllTabs()
 
-  fun reorderBrowserTabs(fromIndex: Int, toIndex: Int) {
-    tabsMutatedByUser = true
-    _browserTabs.update { list ->
-      if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return@update list
-      val mutable = list.toMutableList()
-      val moved = mutable.removeAt(fromIndex)
-      mutable.add(toIndex, moved)
-      mutable
-    }
-    persistNormalTabs()
-  }
+  fun reorderBrowserTabs(fromIndex: Int, toIndex: Int) = tabDelegate.reorderBrowserTabs(fromIndex, toIndex)
 
-  fun updateTabState(tabId: String, transform: (BrowserTabState) -> BrowserTabState) {
-    _browserTabs.update { list ->
-      if (list.none { it.id == tabId }) return@update list
-      list.map { if (it.id == tabId) transform(it) else it }
-    }
-  }
+  fun updateTabState(tabId: String, transform: (BrowserTabState) -> BrowserTabState) =
+    tabDelegate.updateTabState(tabId, transform)
 
-  fun recoverCrashedTabWebView(tabId: String, didCrash: Boolean) {
-    viewModelScope.launch(Dispatchers.Main) {
-      disposeTabResources(tabId)
-      _browserTabs.update { list ->
-        list.map { tab ->
-          if (tab.id != tabId) tab
-          else tab.copy(
-            isLoading = tab.url.isNotBlank(),
-            renderGeneration = tab.renderGeneration + 1,
-            softwareLayerFallback = tab.softwareLayerFallback || didCrash
-          )
-        }
-      }
-    }
-  }
+  fun recoverCrashedTabWebView(tabId: String, didCrash: Boolean) =
+    tabDelegate.recoverCrashedTabWebView(tabId, didCrash)
 
-  fun showPopupPrompt(tabId: String, sourceHost: String, targetUrl: String) {
-    _pendingPopupPrompt.value = PendingPopupPrompt(tabId, sourceHost, targetUrl)
-  }
+  fun showPopupPrompt(
+    tabId: String,
+    sourceHost: String,
+    targetUrl: String,
+    isRedirect: Boolean = false
+  ) = tabDelegate.showPopupPrompt(tabId, sourceHost, targetUrl, isRedirect)
 
-  fun dismissPopupPrompt() {
-    _pendingPopupPrompt.value = null
-  }
+  fun dismissPopupPrompt() = tabDelegate.dismissPopupPrompt()
+
+  fun allowRedirectAndNavigateActiveTab(tabId: String, targetUrl: String) =
+    tabDelegate.allowRedirectAndNavigateActiveTab(tabId, targetUrl)
+
+  fun showSslErrorPrompt(
+    tabId: String,
+    host: String,
+    url: String,
+    primaryError: Int,
+    handler: SslErrorHandler
+  ) = tabDelegate.showSslErrorPrompt(tabId, host, url, primaryError, handler)
+
+  fun resolveSslErrorPrompt(proceed: Boolean) = tabDelegate.resolveSslErrorPrompt(proceed)
+
+  fun setSiteDesktopMode(host: String, desktop: Boolean) = tabDelegate.setSiteDesktopMode(host, desktop)
 
   fun logBlockedPopup(sourceHost: String, targetUrl: String, reason: String) {
     viewModelScope.launch(Dispatchers.IO) {
@@ -2666,8 +2541,27 @@ class UdmViewModel(application: Application) : AndroidViewModel(application) {
       }.getOrDefault(emptyList())
     }
 
+  suspend fun cleanOrphanedTempFiles(
+    dryRun: Boolean = false,
+    maxAgeMs: Long = 24L * 3600_000L
+  ): TempCleanupResult = app.httpDownloadEngine.cleanOrphanedTempFiles(dryRun = dryRun, maxAgeMs = maxAgeMs)
+
+  fun cleanOrphanedTempFilesNow(onComplete: (TempCleanupResult) -> Unit = {}) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val result = cleanOrphanedTempFiles(dryRun = false, maxAgeMs = 0L)
+      val msg =
+        if (result.removedFiles > 0) {
+          "Cleaned ${result.removedFiles} temp file(s) (${FormatUtils.formatBytes(result.freedBytes)} freed)"
+        } else {
+          "No orphaned temp files found"
+        }
+      _snackbarMessages.tryEmit(msg)
+      withContext(Dispatchers.Main) { onComplete(result) }
+    }
+  }
+
   override fun onCleared() {
-    webViewPool.keys.toList().forEach { disposeTabResources(it) }
+    webViewPool.keys.toList().forEach { tabDelegate.disposeTabResources(it) }
     super.onCleared()
   }
 }

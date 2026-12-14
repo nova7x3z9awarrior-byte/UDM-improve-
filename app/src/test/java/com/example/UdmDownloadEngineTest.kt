@@ -826,6 +826,113 @@ class UdmDownloadEngineTest {
     assertArrayEquals("Byte-range HTTP 200 responses must be sliced cleanly to exact segment length", fullStream, bytes)
     assertTrue("Fallback TS container must not keep .mp4 extension", done.filePath.endsWith(".ts"))
   }
+
+  @Test
+  fun cleanOrphanedTempFiles_sparesActiveAndFreshTempsWhileDeletingExpiredOrphans() = runBlocking {
+    val root = engine.baseDownloadDir()
+    val orphanExpired = File(root, "orphan_old.bin.udmpart").apply {
+      writeBytes(ByteArray(2048))
+      setLastModified(System.currentTimeMillis() - 48L * 3600_000L)
+    }
+    val freshOrphan = File(root, "orphan_fresh.bin.udmpart").apply {
+      writeBytes(ByteArray(1024))
+      setLastModified(System.currentTimeMillis())
+    }
+    val activeTarget = File(root, "active_file.bin")
+    val activePart = File(root, "active_file.bin.udmpart").apply {
+      writeBytes(ByteArray(4096))
+      setLastModified(System.currentTimeMillis() - 48L * 3600_000L)
+    }
+    db.downloadDao().upsert(
+      DownloadEntity(
+        id = "dl_active_temp",
+        title = "active_file.bin",
+        url = "https://example.com/active_file.bin",
+        filePath = activeTarget.absolutePath,
+        status = TransferStatus.PAUSED
+      )
+    )
+
+    val dryRunRes = engine.cleanOrphanedTempFiles(dryRun = true, maxAgeMs = 24L * 3600_000L)
+    assertEquals(1, dryRunRes.removedFiles)
+    assertEquals(2048L, dryRunRes.freedBytes)
+    assertTrue(orphanExpired.exists())
+
+    val cleanRes = engine.cleanOrphanedTempFiles(dryRun = false, maxAgeMs = 24L * 3600_000L)
+    assertEquals(1, cleanRes.removedFiles)
+    assertFalse("Expired orphaned temp file must be removed", orphanExpired.exists())
+    assertTrue("Fresh temp file under maxAgeMs must be spared", freshOrphan.exists())
+    assertTrue("Active download temp file must never be removed", activePart.exists())
+  }
+
+  @Test
+  fun hlsDashEngine_downloadsCleanlyWithRateLimiterEnabled() = runBlocking {
+    val seg = ByteArray(188 * 4) { i -> if (i % 188 == 0) 0x47 else ((i * 11) and 0xFF).toByte() }
+    val srv = MockHttpRangeServer { req ->
+      if (req.path.endsWith(".m3u8")) {
+        val m3u8 =
+          """
+          #EXTM3U
+          #EXT-X-TARGETDURATION:4
+          #EXTINF:4.0,
+          seg0.ts
+          #EXT-X-ENDLIST
+          """.trimIndent().toByteArray()
+        MockResponse(200, mapOf("Content-Type" to "application/x-mpegURL", "Content-Length" to m3u8.size.toString()), m3u8)
+      } else {
+        MockResponse(200, mapOf("Content-Type" to "video/mp2t", "Content-Length" to seg.size.toString()), seg)
+      }
+    }
+    activeServer = srv
+
+    val limitedHls = HlsDashEngine(client, com.example.engine.TokenBucketRateLimiter())
+    val outFile = File(engine.baseDownloadDir(), "throttled_hls.ts")
+    val result =
+      limitedHls.downloadHlsToFile(
+        playlistUrl = srv.url("/master.m3u8"),
+        outputFile = outFile,
+        headers = emptyMap(),
+        concurrency = 2,
+        speedLimitKbps = 64,
+        isCancelled = { false },
+        onProgress = { _, _, _, _ -> }
+      )
+    assertTrue(result.success)
+    assertArrayEquals(seg, outFile.readBytes())
+  }
+
+  @Test
+  fun httpDownloadEngine_rejectsCorruptedPayloadMatchingBadContentMd5Header() = runBlocking {
+    val payload = deterministicPayload(48 * 1024, seedByte = 29)
+    val wrongMd5B64 = "AAAAAAAAAAAAAAAAAAAAAA==" // 16 zero bytes
+    val server = MockHttpRangeServer { req ->
+      MockResponse(
+        status = 200,
+        headers = mapOf(
+          "Content-Length" to payload.size.toString(),
+          "Content-Type" to "application/octet-stream",
+          "Accept-Ranges" to "none",
+          "Content-MD5" to wrongMd5B64
+        ),
+        body = if (req.method == "HEAD") ByteArray(0) else payload
+      )
+    }
+    activeServer = server
+
+    val entity =
+      DownloadEntity(
+        id = "dl_bad_md5",
+        title = "bad_md5.bin",
+        url = server.url("/bad_md5.bin"),
+        kind = TransferKind.DIRECT,
+        partsCount = 1
+      )
+    engine.enqueueAndStart(entity, defaultTestSettings)
+
+    val failed = awaitStatus("dl_bad_md5") { it.status == TransferStatus.ERROR }
+    assertTrue(failed.errorMessage.contains("Checksum mismatch", ignoreCase = true))
+    assertFalse("Corrupted target file must be deleted on checksum mismatch", File(failed.filePath).exists())
+  }
 }
 
 private data class MockRequest(

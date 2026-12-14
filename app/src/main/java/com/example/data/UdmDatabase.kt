@@ -39,7 +39,7 @@ class UdmTypeConverters {
     BlockedPopupLogEntity::class,
     UserScriptEntity::class
   ],
-  version = 3,
+  version = 4,
   exportSchema = false
 )
 @TypeConverters(UdmTypeConverters::class)
@@ -125,6 +125,15 @@ abstract class UdmDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_3_4: Migration =
+      object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE site_rules ADD COLUMN desktopModeOverride TEXT NOT NULL DEFAULT 'DEFAULT'"
+          )
+        }
+      }
+
     fun getInstance(context: Context): UdmDatabase =
       INSTANCE ?: synchronized(this) {
         INSTANCE ?: Room.databaseBuilder(
@@ -132,7 +141,7 @@ abstract class UdmDatabase : RoomDatabase() {
             UdmDatabase::class.java,
             "udm_database.db"
           )
-          .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+          .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
           .build()
           .also { INSTANCE = it }
       }

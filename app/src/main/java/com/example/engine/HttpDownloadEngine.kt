@@ -15,13 +15,12 @@ import com.example.data.StatsDao
 import com.example.data.TransferKind
 import com.example.data.TransferStatus
 import com.example.data.UdmSettings
+import com.example.service.DownloadRetryWorker
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.net.InetSocketAddress
-import java.net.Proxy
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -60,18 +59,6 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-
-data class UrlProbeResult(
-  val finalUrl: String,
-  val fileName: String,
-  val totalBytes: Long,
-  val mimeType: String,
-  val supportsRange: Boolean,
-  val eTag: String,
-  val lastModified: String,
-  val isAccessible: Boolean,
-  val errorMessage: String? = null
-)
 
 data class DownloadCompletionEvent(val id: String, val title: String, val filePath: String)
 
@@ -123,6 +110,7 @@ class HttpDownloadEngine(
   private val statsMutex = Mutex()
   private val itemStateLocks = ConcurrentHashMap<String, Mutex>()
   private val storageHelper = DownloadStorageHelper(context)
+  private val prober = HttpDownloadProber(client)
   @Volatile private var latestSettings: UdmSettings = UdmSettings()
 
   private val _liveProgress = MutableStateFlow<Map<String, TransferLiveProgress>>(emptyMap())
@@ -162,6 +150,23 @@ class HttpDownloadEngine(
   fun publicDownloadDir(category: String = ""): File = storageHelper.publicDownloadDir(category)
 
   fun ensurePublicCategorySubfolders() = storageHelper.ensurePublicCategorySubfolders()
+
+  suspend fun cleanOrphanedTempFiles(
+    dryRun: Boolean = false,
+    maxAgeMs: Long = 24L * 3600_000L
+  ): TempCleanupResult {
+    val activePaths =
+      downloadDao.getAllOnce()
+        .asSequence()
+        .filter { !it.status.isCompleted && it.filePath.isNotBlank() }
+        .map { File(it.filePath).absolutePath }
+        .toSet()
+    return storageHelper.scanAndCleanOrphanedTempFiles(
+      activeTargetPaths = activePaths,
+      maxAgeMs = maxAgeMs,
+      dryRun = dryRun
+    )
+  }
 
   private fun resolveEffectiveCategory(
     fileName: String,
@@ -660,7 +665,15 @@ class HttpDownloadEngine(
 
       if (success && !deletedIds.contains(item.id)) {
         val latestBeforeFinalize = downloadDao.getById(item.id) ?: resolvedItem
-        finalizeCompletedFile(latestBeforeFinalize, partFile, targetFile, probe.mimeType, effectiveTotalBytes, settings)
+        finalizeCompletedFile(
+          latestBeforeFinalize,
+          partFile,
+          targetFile,
+          probe.mimeType,
+          effectiveTotalBytes,
+          settings,
+          expectedChecksum = probe.expectedChecksum
+        )
       }
     } finally {
       storageHelper.releaseTargetPath(targetFile, item.id)
@@ -673,7 +686,8 @@ class HttpDownloadEngine(
     targetFile: File,
     mimeType: String,
     expectedTotalBytes: Long,
-    settings: UdmSettings
+    settings: UdmSettings,
+    expectedChecksum: String = ""
   ) {
     downloadDao.updateStatus(item.id, TransferStatus.VERIFYING)
     val stagedSource = if (partFile.exists()) partFile else targetFile
@@ -740,7 +754,25 @@ class HttpDownloadEngine(
     }
 
     val finalSize = targetFile.length()
-    val itemOpts = parseItemOptions(item.metadataJson)
+    val computedHashes = ChecksumHelper.computeHashes(targetFile)
+    if (expectedChecksum.isNotBlank() && computedHashes != null && !ChecksumHelper.verifyChecksum(computedHashes, expectedChecksum)) {
+      targetFile.delete()
+      downloadDao.upsert(
+        item.copy(
+          status = TransferStatus.ERROR,
+          errorMessage = "Checksum mismatch: file corrupted in transit",
+          speedBytesPerSec = 0L,
+          etaSeconds = -1L
+        )
+      )
+      recordDailyFailure()
+      return
+    }
+    val updatedMeta =
+      if (computedHashes != null) ChecksumHelper.mergeChecksumsIntoMeta(item.metadataJson, computedHashes)
+      else item.metadataJson
+
+    val itemOpts = parseItemOptions(updatedMeta)
     val effectiveCategory = resolveEffectiveCategory(targetFile.name, mimeType, itemOpts, settings)
     val effectiveTreeUri = itemOpts.customTreeUri.ifBlank { settings.storageTreeUri }
 
@@ -785,6 +817,7 @@ class HttpDownloadEngine(
           etaSeconds = 0L,
           status = TransferStatus.FINISHED,
           safUri = finalSafUri,
+          metadataJson = updatedMeta,
           retryCount = 0,
           completedAt = System.currentTimeMillis()
         )
@@ -835,6 +868,7 @@ class HttpDownloadEngine(
           headers = headers,
           concurrency = settings.videoStreamChunks,
           preferredQuality = settings.videoDefaultQuality,
+          speedLimitKbps = settings.speedLimitKbps,
           isCancelled = { cancelFlag.get() },
           onProgress = { bytes, segDone, segTotal, speed ->
             val now = System.currentTimeMillis()
@@ -936,6 +970,7 @@ class HttpDownloadEngine(
           headers = headers,
           concurrency = settings.videoStreamChunks,
           preferredQuality = settings.videoDefaultQuality,
+          speedLimitKbps = settings.speedLimitKbps,
           isCancelled = { cancelFlag.get() },
           onProgress = { bytes, segDone, segTotal, speed ->
             val now = System.currentTimeMillis()
@@ -1021,7 +1056,7 @@ class HttpDownloadEngine(
         }
       }
 
-      val itemClient = clientForProxy(parseItemOptions(workingItem.metadataJson).proxyAddress)
+      val itemClient = prober.clientForProxy(parseItemOptions(workingItem.metadataJson).proxyAddress)
       val call = itemClient.newCall(reqBuilder.build())
       activeCalls[workingItem.id]?.add(call)
 
@@ -1241,7 +1276,7 @@ class HttpDownloadEngine(
     val totalDownloaded = AtomicLong(chunkRanges.sumOf { (it.currentOffset - it.start).coerceAtLeast(0L) })
     val expiredLink = AtomicBoolean(false)
     val lastError = AtomicReference<String?>(null)
-    val itemClient = clientForProxy(parseItemOptions(item.metadataJson).proxyAddress)
+    val itemClient = prober.clientForProxy(parseItemOptions(item.metadataJson).proxyAddress)
     val validator = item.eTag.ifBlank { item.lastModified }
 
     var results: List<Boolean> = emptyList()
@@ -1435,6 +1470,7 @@ class HttpDownloadEngine(
         byRule = true,
         reason = "Retrying in ${waitMin}m"
       )
+      DownloadRetryWorker.schedule(context, item.id, waitMin)
       scope.launch {
         delay(waitMin * 60_000L)
         val latest = downloadDao.getById(item.id) ?: return@launch
@@ -1456,6 +1492,7 @@ class HttpDownloadEngine(
   }
 
   fun pause(id: String, byRule: Boolean = false, reason: String = "") {
+    if (!byRule) DownloadRetryWorker.cancel(context, id)
     pauseFlags.computeIfAbsent(id) { AtomicBoolean(false) }.set(true)
     activeCalls.remove(id)?.forEach { runCatching { it.cancel() } }
     val runningJob = activeJobs.remove(id)
@@ -1478,6 +1515,7 @@ class HttpDownloadEngine(
   }
 
   fun cancelAndRemove(item: DownloadEntity, deleteFile: Boolean) {
+    DownloadRetryWorker.cancel(context, item.id)
     deletedIds.add(item.id)
     pauseFlags.computeIfAbsent(item.id) { AtomicBoolean(false) }.set(true)
     activeCalls.remove(item.id)?.forEach { runCatching { it.cancel() } }
@@ -1498,13 +1536,17 @@ class HttpDownloadEngine(
     pauseFlags.values.forEach { it.set(true) }
     activeCalls.values.forEach { list -> list.forEach { runCatching { it.cancel() } } }
     activeCalls.clear()
+    activeJobs.keys.forEach { if (!byRule) DownloadRetryWorker.cancel(context, it) }
     activeJobs.values.forEach { it.cancel() }
     activeJobs.clear()
     _liveProgress.value = emptyMap()
     scope.launch {
       downloadDao.getAllOnce()
         .filter { it.status.isActive }
-        .forEach { downloadDao.updateStatus(it.id, TransferStatus.PAUSED, byRule, reason) }
+        .forEach {
+          if (!byRule) DownloadRetryWorker.cancel(context, it.id)
+          downloadDao.updateStatus(it.id, TransferStatus.PAUSED, byRule, reason)
+        }
     }
   }
 
@@ -1523,6 +1565,7 @@ class HttpDownloadEngine(
 
   fun restart(item: DownloadEntity, settings: UdmSettings) {
     latestSettings = settings
+    DownloadRetryWorker.cancel(context, item.id)
     pauseFlags[item.id]?.set(true)
     activeJobs.remove(item.id)?.cancel()
     removeLiveProgress(item.id)
@@ -1584,135 +1627,12 @@ class HttpDownloadEngine(
       dm.enqueue(req)
     }
 
-  private fun clientForProxy(proxyAddress: String): OkHttpClient {
-    val trimmed = proxyAddress.trim()
-    if (trimmed.isBlank()) return client
-    val host = trimmed.substringBeforeLast(':').trim()
-    val port = trimmed.substringAfterLast(':', "").trim().toIntOrNull() ?: 8080
-    if (host.isBlank() || port !in 1..65535) return client
-    return client.newBuilder()
-      .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port)))
-      .build()
-  }
-
   fun probeUrl(
     url: String,
     referer: String = "",
     userAgent: String = VideoExtractorEngine.DEFAULT_UA,
     proxyAddress: String = ""
-  ): UrlProbeResult {
-    val effectiveClient = clientForProxy(proxyAddress)
-    var lastErr: Throwable? = null
-    for (attempt in 0 until 2) {
-      val result =
-        runCatching {
-          val headReq =
-            Request.Builder()
-              .url(url)
-              .head()
-              .header("User-Agent", userAgent)
-              .apply { if (referer.isNotBlank()) header("Referer", referer) }
-              .build()
-
-          var headFallback: UrlProbeResult? = null
-          effectiveClient.newCall(headReq).execute().use { resp ->
-            val finalUrl = resp.request.url.toString()
-            val length = resp.header("Content-Length")?.toLongOrNull() ?: -1L
-            val acceptRangesHeader = resp.header("Accept-Ranges")?.trim().orEmpty()
-            val acceptRanges = acceptRangesHeader.contains("bytes", ignoreCase = true)
-            val explicitlyNoRange = acceptRangesHeader.equals("none", ignoreCase = true)
-            val mime = resp.header("Content-Type")?.substringBefore(';')?.trim().orEmpty()
-            val disp = resp.header("Content-Disposition")
-            val eTag = resp.header("ETag").orEmpty()
-            val lastMod = resp.header("Last-Modified").orEmpty()
-
-            // Return immediately when HEAD reports both length and explicit Range support.
-            if (resp.isSuccessful && length >= 0L && (acceptRanges || explicitlyNoRange)) {
-              return UrlProbeResult(
-                finalUrl = finalUrl,
-                fileName = FormatUtils.guessFileName(finalUrl, disp, mime),
-                totalBytes = length,
-                mimeType = mime.ifBlank { "application/octet-stream" },
-                supportsRange = acceptRanges,
-                eTag = eTag,
-                lastModified = lastMod,
-                isAccessible = true
-              )
-            }
-            if (resp.isSuccessful && acceptRanges) {
-              headFallback =
-                UrlProbeResult(
-                  finalUrl = finalUrl,
-                  fileName = FormatUtils.guessFileName(finalUrl, disp, mime),
-                  totalBytes = length,
-                  mimeType = mime.ifBlank { "application/octet-stream" },
-                  supportsRange = true,
-                  eTag = eTag,
-                  lastModified = lastMod,
-                  isAccessible = true
-                )
-            }
-          }
-
-          val rangeReq =
-            Request.Builder()
-              .url(url)
-              .get()
-              .header("User-Agent", userAgent)
-              .header("Range", "bytes=0-0")
-              .apply { if (referer.isNotBlank()) header("Referer", referer) }
-              .build()
-
-          effectiveClient.newCall(rangeReq).execute().use { resp ->
-            val finalUrl = resp.request.url.toString()
-            val contentRange = resp.header("Content-Range")
-            val totalFromRange = contentRange?.substringAfter('/')?.toLongOrNull() ?: -1L
-            if (headFallback != null && resp.code != 206) {
-              return@runCatching headFallback!!
-            }
-            val length =
-              if (totalFromRange > 0L) totalFromRange
-              else resp.header("Content-Length")?.toLongOrNull() ?: (headFallback?.totalBytes ?: -1L)
-            val mime = resp.header("Content-Type")?.substringBefore(';')?.trim().orEmpty()
-            val disp = resp.header("Content-Disposition")
-            val eTag = resp.header("ETag").orEmpty()
-            val lastMod = resp.header("Last-Modified").orEmpty()
-            val ok = resp.isSuccessful || resp.code == 206
-            UrlProbeResult(
-              finalUrl = finalUrl,
-              fileName = FormatUtils.guessFileName(finalUrl, disp, mime),
-              totalBytes = length,
-              mimeType = mime.ifBlank { "application/octet-stream" },
-              supportsRange = (resp.code == 206 && length > 0L) || (headFallback?.supportsRange == true),
-              eTag = eTag,
-              lastModified = lastMod,
-              isAccessible = ok,
-              errorMessage = if (!ok) "HTTP ${resp.code}" else null
-            )
-          }
-        }
-      if (result.isSuccess) {
-        val probe = result.getOrThrow()
-        if (probe.isAccessible || attempt == 1) return probe
-      } else {
-        lastErr = result.exceptionOrNull()
-      }
-      if (attempt == 0) {
-        runCatching { Thread.sleep(300L) }
-      }
-    }
-    return UrlProbeResult(
-      finalUrl = url,
-      fileName = FormatUtils.guessFileName(url),
-      totalBytes = -1L,
-      mimeType = "application/octet-stream",
-      supportsRange = false,
-      eTag = "",
-      lastModified = "",
-      isAccessible = false,
-      errorMessage = lastErr?.message ?: "Network error"
-    )
-  }
+  ): UrlProbeResult = prober.probeUrl(url, referer, userAgent, proxyAddress)
 
   private fun emitLiveProgress(id: String, progress: TransferLiveProgress) {
     _liveProgress.update { current ->

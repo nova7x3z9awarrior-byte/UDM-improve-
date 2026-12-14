@@ -754,4 +754,70 @@ class UdmEnginesUnitTest {
     assertEquals(1999L, repaired[1].end)
     assertEquals(1000L, repaired[1].currentOffset)
   }
+
+  @Test
+  fun adBlockEngine_enforcesAskAndBlockRedirectPoliciesAccurately() {
+    val engine = createStubAdBlockEngine()
+    val askDecision =
+      engine.evaluateNavigation(
+        targetUrl = "https://mirror.otherhost.net/stream",
+        currentPageUrl = "https://watch.example.com/movie/1",
+        blockPopupAds = false,
+        redirectProtection = true,
+        globalPopupPolicy = "ASK",
+        hasUserGesture = false,
+        isRedirect = true,
+        isForMainFrame = true
+      )
+    assertEquals(NavigationAction.ASK_REDIRECT, askDecision.action)
+
+    val blockDecision =
+      engine.evaluateNavigation(
+        targetUrl = "https://mirror.otherhost.net/stream",
+        currentPageUrl = "https://watch.example.com/movie/1",
+        blockPopupAds = true,
+        redirectProtection = true,
+        globalPopupPolicy = "BLOCK",
+        hasUserGesture = false,
+        isRedirect = true,
+        isForMainFrame = true
+      )
+    assertEquals(NavigationAction.BLOCK_REDIRECT, blockDecision.action)
+  }
+
+  @Test
+  fun checksumHelper_parsesContentMd5DigestAndReprDigestHeaders() {
+    val payload = "udm-checksum-test".toByteArray()
+    val hashes = com.example.engine.ChecksumHelper.computeFromStream(payload.inputStream())
+    val md5Bytes = ByteArray(16) { i -> hashes.md5.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+    val md5B64 = java.util.Base64.getEncoder().encodeToString(md5Bytes)
+    val shaBytes = ByteArray(32) { i -> hashes.sha256.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+    val shaB64 = java.util.Base64.getEncoder().encodeToString(shaBytes)
+
+    val parsedRepr =
+      com.example.engine.ChecksumHelper.parseServerChecksumHeaders(
+        contentMd5 = null,
+        digest = null,
+        reprDigest = "sha-256=:$shaB64:"
+      )
+    assertEquals("sha256:${hashes.sha256}", parsedRepr)
+    assertTrue(com.example.engine.ChecksumHelper.verifyChecksum(hashes, parsedRepr!!))
+
+    val parsedDigest =
+      com.example.engine.ChecksumHelper.parseServerChecksumHeaders(
+        contentMd5 = null,
+        digest = "md5=$md5B64",
+        reprDigest = null
+      )
+    assertEquals("md5:${hashes.md5}", parsedDigest)
+
+    val parsedMd5 =
+      com.example.engine.ChecksumHelper.parseServerChecksumHeaders(
+        contentMd5 = md5B64,
+        digest = null,
+        reprDigest = null
+      )
+    assertEquals("md5:${hashes.md5}", parsedMd5)
+    assertTrue(com.example.engine.ChecksumHelper.verifyChecksum(hashes, parsedMd5!!))
+  }
 }

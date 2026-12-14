@@ -32,6 +32,7 @@ import com.example.data.DownloadEntity
 import com.example.data.TransferKind
 import com.example.data.TransferStatus
 import com.example.engine.DetectedMediaItem
+import com.example.ui.MainScreen
 import com.example.ui.browser.BrowserScreen
 import com.example.ui.browser.ContextTargetType
 import com.example.ui.browser.DetectedMediaDownloadsDialog
@@ -44,6 +45,7 @@ import com.example.ui.theme.UdmTheme
 import com.example.ui.transfers.RemoveTransferConfirmDialog
 import com.example.ui.transfers.TransfersScreen
 import com.example.viewmodel.BrowserTabState
+import com.example.viewmodel.MainTab
 import com.example.viewmodel.UdmViewModel
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -891,5 +893,87 @@ class UdmUiAndGesturesRobolectricTest {
       kotlin.math.abs(alwaysBounds.top - onceBounds.top) < 12f * density &&
         kotlin.math.abs(onceBounds.top - blockBounds.top) < 12f * density
     )
+  }
+
+  @Test
+  fun redirectConfirmationCard_rendersRedirectCopyWhenPromptIsRedirect() {
+    val app = ApplicationProvider.getApplicationContext<UdmApplication>()
+    val vm = UdmViewModel(app)
+    vm.newBrowserTab(url = "https://video.example.com/watch")
+
+    composeRule.setContent {
+      UdmTheme {
+        BrowserScreen(viewModel = vm, onNavigateTab = {}, onExitApp = {})
+      }
+    }
+    composeRule.waitForIdle()
+    composeRule.runOnIdle {
+      vm.showPopupPrompt(
+        tabId = vm.activeBrowserTabId.value,
+        sourceHost = "video.example.com",
+        targetUrl = "https://promo.redirect.net/landing",
+        isRedirect = true
+      )
+    }
+    composeRule.waitForIdle()
+
+    composeRule.onNodeWithTag("popup_permission_card").assertIsDisplayed()
+    composeRule.onNodeWithText("Cross-site redirect").assertIsDisplayed()
+    composeRule.onNodeWithText("video.example.com").assertIsDisplayed()
+    composeRule.onNodeWithTag("popup_allow_once_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun mainScreen_tabSwitchingPreservesStateAndIsolatesInactiveSemantics() {
+    val app = ApplicationProvider.getApplicationContext<UdmApplication>()
+    val vm = UdmViewModel(app)
+
+    composeRule.setContent {
+      UdmTheme {
+        MainScreen(viewModel = vm, onExitApp = {})
+      }
+    }
+    composeRule.waitForIdle()
+
+    // Initial tab is Transfers
+    assertEquals(MainTab.TRANSFERS, vm.currentTab.value)
+    composeRule.onNodeWithTag("transfers_fab_add").assertIsDisplayed()
+
+    // Switch to Search -> enter query
+    composeRule.onNodeWithTag("bottom_nav_search").performClick()
+    composeRule.waitForIdle()
+    assertEquals(MainTab.SEARCH, vm.currentTab.value)
+    composeRule.onNodeWithTag("search_query_input").assertIsDisplayed()
+    composeRule.onNodeWithTag("search_query_input").performTextInput("ubuntu iso")
+    composeRule.waitForIdle()
+    // Transfers nodes must be semantics-isolated while Search is active
+    assertEquals(0, composeRule.onAllNodesWithTag("transfers_fab_add").fetchSemanticsNodes().size)
+
+    // Switch to Browser -> verify browser top bar and Search semantics hidden
+    composeRule.onNodeWithTag("bottom_nav_browser").performClick()
+    composeRule.waitForIdle()
+    assertEquals(MainTab.BROWSER, vm.currentTab.value)
+    composeRule.onNodeWithTag("browser_address_input").assertIsDisplayed()
+    assertEquals(0, composeRule.onAllNodesWithTag("search_query_input").fetchSemanticsNodes().size)
+
+    // Switch to Settings -> verify settings list and Browser semantics hidden
+    composeRule.onNodeWithTag("bottom_nav_settings").performClick()
+    composeRule.waitForIdle()
+    assertEquals(MainTab.SETTINGS, vm.currentTab.value)
+    composeRule.onNodeWithTag("settings_list").assertIsDisplayed()
+    assertEquals(0, composeRule.onAllNodesWithTag("browser_address_input").fetchSemanticsNodes().size)
+
+    // Switch back to Search -> query preserved and visible immediately
+    composeRule.onNodeWithTag("bottom_nav_search").performClick()
+    composeRule.waitForIdle()
+    assertEquals(MainTab.SEARCH, vm.currentTab.value)
+    composeRule.onNodeWithTag("search_query_input").assertIsDisplayed()
+    assertEquals("ubuntu iso", vm.searchState.value.query)
+
+    // Switch back to Transfers
+    composeRule.onNodeWithTag("bottom_nav_transfers").performClick()
+    composeRule.waitForIdle()
+    assertEquals(MainTab.TRANSFERS, vm.currentTab.value)
+    composeRule.onNodeWithTag("transfers_fab_add").assertIsDisplayed()
   }
 }

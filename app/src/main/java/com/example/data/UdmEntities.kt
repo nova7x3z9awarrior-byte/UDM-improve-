@@ -147,7 +147,8 @@ data class SiteRuleEntity(
   val adBlockDisabled: Boolean = false,
   val popupPolicy: String = "DEFAULT", // DEFAULT, BLOCK, ALLOW, ASK
   val customHideSelectors: String = "",
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  val desktopModeOverride: String = "DEFAULT" // DEFAULT, DESKTOP, MOBILE
 )
 
 @Immutable

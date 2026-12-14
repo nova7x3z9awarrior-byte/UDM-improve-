@@ -34,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +90,8 @@ enum class SettingsDest(val title: String) {
   POWER("Power")
 }
 
+internal val LocalSettingsBackEnabled = compositionLocalOf { true }
+
 @Composable
 fun SettingsSubScaffold(
   title: String,
@@ -99,7 +102,7 @@ fun SettingsSubScaffold(
 ) {
   val colors = LocalUdmColors.current
   val listState = rememberLazyListState()
-  BackHandler(onBack = onBack)
+  BackHandler(enabled = LocalSettingsBackEnabled.current, onBack = onBack)
   Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
     SettingsSubHeaderBar(title = title, onBack = onBack)
     LazyColumn(
@@ -123,7 +126,7 @@ fun SettingsScrollSubScaffold(
 ) {
   val colors = LocalUdmColors.current
   val scrollState = rememberScrollState()
-  BackHandler(onBack = onBack)
+  BackHandler(enabled = LocalSettingsBackEnabled.current, onBack = onBack)
   Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
     SettingsSubHeaderBar(title = title, onBack = onBack)
     Column(

@@ -110,15 +110,27 @@ class DownloadForegroundService : Service() {
   }
 
   private fun promoteSummaryToForeground(notification: Notification) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      startForeground(
-        NOTIFICATION_ID,
-        notification,
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-      )
-    } else {
-      startForeground(NOTIFICATION_ID, notification)
+    runCatching {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        startForeground(
+          NOTIFICATION_ID,
+          notification,
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        )
+      } else {
+        startForeground(NOTIFICATION_ID, notification)
+      }
     }
+  }
+
+  override fun onTimeout(startId: Int, fgsType: Int) {
+    runCatching {
+      (application as? UdmApplication)?.httpDownloadEngine?.pauseAll(
+        byRule = true,
+        reason = "System foreground limit reached; tap resume"
+      )
+    }
+    stopSelf()
   }
 
   override fun onDestroy() {

@@ -52,11 +52,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.SecureCrypto
 import com.example.engine.FormatUtils
+import com.example.engine.TempCleanupResult
 import com.example.ui.icons.UdmAppIconPreview
 import com.example.ui.theme.LocalUdmColors
 import com.example.ui.theme.SpaceMonoFontFamily
 import com.example.viewmodel.UdmViewModel
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsSubScreenHost(
@@ -513,6 +516,14 @@ private fun StorageSubScreen(viewModel: UdmViewModel, onBack: () -> Unit) {
       }
     }
 
+  var tempCleanupPreview by remember { mutableStateOf<TempCleanupResult?>(null) }
+  LaunchedEffect(Unit) {
+    tempCleanupPreview =
+      withContext(Dispatchers.IO) {
+        viewModel.cleanOrphanedTempFiles(dryRun = true, maxAgeMs = 0L)
+      }
+  }
+
   SettingsScrollSubScaffold(title = "Storage", onBack = onBack) {
     SettingsCard {
       Column(modifier = Modifier.padding(16.dp)) {
@@ -538,6 +549,36 @@ private fun StorageSubScreen(viewModel: UdmViewModel, onBack: () -> Unit) {
               border = BorderStroke(1.dp, colors.border)
             ) { Text("Use Download/UDM", color = colors.textPrimary) }
           }
+        }
+      }
+    }
+    Spacer(Modifier.height(12.dp))
+    SettingsCard {
+      Column(modifier = Modifier.padding(16.dp)) {
+        val preview = tempCleanupPreview
+        InfoRow(
+          "Orphaned temp files",
+          if (preview == null) "Scanning..."
+          else "${preview.removedFiles} file(s) · ${FormatUtils.formatBytes(preview.freedBytes)}"
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+          onClick = {
+            viewModel.cleanOrphanedTempFilesNow {
+              tempCleanupPreview = TempCleanupResult(0, 0L)
+            }
+          },
+          enabled = preview != null && preview.removedFiles > 0,
+          border = BorderStroke(1.dp, colors.border),
+          modifier = Modifier.testTag("clean_orphaned_temp_button")
+        ) {
+          Icon(
+            Icons.Default.Delete,
+            contentDescription = "Clean temp files",
+            modifier = Modifier.size(16.dp)
+          )
+          Spacer(Modifier.width(6.dp))
+          Text("Clean temp files", color = colors.textPrimary)
         }
       }
     }

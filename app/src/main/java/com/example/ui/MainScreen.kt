@@ -2,18 +2,13 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Intent
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,15 +54,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -76,13 +72,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.UdmApplication
 import com.example.data.SecureCrypto
@@ -97,6 +96,7 @@ import com.example.viewmodel.DuplicateResolution
 import com.example.viewmodel.MainTab
 import com.example.viewmodel.UdmViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -116,7 +116,7 @@ fun MainScreen(
   val isBrowserFullscreenVideo by viewModel.isBrowserFullscreenVideo.collectAsStateWithLifecycle()
   val isFullscreenVideoActive = isBrowserFullscreenVideo && currentTab == MainTab.BROWSER
   val snackbarHostState = remember { SnackbarHostState() }
-  val stateHolder = rememberSaveableStateHolder()
+  val mountedTabs = remember { LinkedHashSet<MainTab>() }
 
   val bottomTabs =
     remember(settings.enabledBottomTabsOrder, settings.assistantEnabled) {
@@ -191,6 +191,14 @@ fun MainScreen(
       }
     }
   ) { innerPadding ->
+    val renderTabs =
+      remember(currentTab, bottomTabs) {
+        mountedTabs.add(currentTab)
+        val allowed = bottomTabs.toSet()
+        mountedTabs.retainAll { it in allowed || it == currentTab }
+        mountedTabs.toList()
+      }
+
     Box(
       modifier =
         Modifier.fillMaxSize()
@@ -200,54 +208,99 @@ fun MainScreen(
             else it.statusBarsPadding().padding(innerPadding)
           }
     ) {
-      AnimatedContent(
-        targetState = currentTab,
-        transitionSpec = {
-          val initIdx = bottomTabs.indexOf(initialState).coerceAtLeast(0)
-          val tgtIdx = bottomTabs.indexOf(targetState).coerceAtLeast(0)
-          val dir = if (tgtIdx >= initIdx) 1 else -1
-          val enter =
-            fadeIn(tween(durationMillis = 125)) +
-              slideInHorizontally(tween(durationMillis = 135)) { width ->
-                (width * 0.025f * dir).roundToInt()
-              }
-          val exit =
-            fadeOut(tween(durationMillis = 95)) +
-              slideOutHorizontally(tween(durationMillis = 115)) { width ->
-                (-width * 0.025f * dir).roundToInt()
-              }
-          enter togetherWith exit
-        },
-        label = "main_tab_transition"
-      ) { tab ->
-        stateHolder.SaveableStateProvider(key = tab.route) {
-          when (tab) {
-            MainTab.TRANSFERS ->
-              TransfersScreen(
-                viewModel = viewModel,
-                onNavigateTab = { viewModel.selectMainTab(it) }
-              )
-            MainTab.SEARCH ->
-              SearchScreen(viewModel = viewModel)
-            MainTab.BROWSER ->
-              BrowserScreen(
-                viewModel = viewModel,
-                onNavigateTab = { viewModel.selectMainTab(it) },
-                onExitApp = onExitApp
-              )
-            MainTab.FEEDS ->
-              FeedsTabScreen(viewModel = viewModel)
-            MainTab.ASSISTANT ->
-              AssistantTabScreen(
-                viewModel = viewModel,
-                onOpenSettings = { viewModel.selectMainTab(MainTab.SETTINGS) }
-              )
-            MainTab.SETTINGS ->
-              SettingsScreen(viewModel = viewModel)
+      renderTabs.forEach { tab ->
+        key(tab) {
+          val isActive = tab == currentTab
+          TabKeepAliveSlot(
+            isActive = isActive,
+            animateOnInitialMount = renderTabs.size > 1 && tab != MainTab.BROWSER
+          ) {
+            when (tab) {
+              MainTab.TRANSFERS ->
+                TransfersScreen(
+                  viewModel = viewModel,
+                  onNavigateTab = { viewModel.selectMainTab(it) },
+                  isTabActive = isActive
+                )
+              MainTab.SEARCH ->
+                SearchScreen(viewModel = viewModel)
+              MainTab.BROWSER ->
+                BrowserScreen(
+                  viewModel = viewModel,
+                  onNavigateTab = { viewModel.selectMainTab(it) },
+                  onExitApp = onExitApp,
+                  isTabActive = isActive
+                )
+              MainTab.FEEDS ->
+                FeedsTabScreen(viewModel = viewModel)
+              MainTab.ASSISTANT ->
+                AssistantTabScreen(
+                  viewModel = viewModel,
+                  onOpenSettings = { viewModel.selectMainTab(MainTab.SETTINGS) }
+                )
+              MainTab.SETTINGS ->
+                SettingsScreen(
+                  viewModel = viewModel,
+                  isTabActive = isActive
+                )
+            }
           }
         }
       }
     }
+  }
+}
+
+@Composable
+private fun TabKeepAliveSlot(
+  isActive: Boolean,
+  animateOnInitialMount: Boolean,
+  content: @Composable () -> Unit
+) {
+  var keepPlaced by remember { mutableStateOf(isActive) }
+  val alphaAnim = remember { Animatable(if (isActive && !animateOnInitialMount) 1f else 0f) }
+
+  LaunchedEffect(isActive) {
+    if (isActive) {
+      keepPlaced = true
+      if (animateOnInitialMount) {
+        if (alphaAnim.value >= 1f) {
+          alphaAnim.snapTo(0.72f)
+        }
+        alphaAnim.animateTo(
+          targetValue = 1f,
+          animationSpec = tween(durationMillis = 50, easing = FastOutSlowInEasing)
+        )
+      } else if (alphaAnim.value != 1f) {
+        alphaAnim.snapTo(1f)
+      }
+    } else {
+      delay(55)
+      alphaAnim.snapTo(if (animateOnInitialMount) 0.72f else 1f)
+      keepPlaced = false
+    }
+  }
+
+  val shouldPlace = isActive || keepPlaced
+  Box(
+    modifier =
+      Modifier.fillMaxSize()
+        .zIndex(if (isActive) 1f else 0f)
+        .focusProperties { canFocus = isActive }
+        .let { if (isActive) it else it.clearAndSetSemantics {} }
+        .graphicsLayer {
+          alpha = if (isActive && animateOnInitialMount) alphaAnim.value else 1f
+        }
+        .layout { measurable, constraints ->
+          val placeable = measurable.measure(constraints)
+          layout(placeable.width, placeable.height) {
+            if (shouldPlace) {
+              placeable.placeRelative(0, 0)
+            }
+          }
+        }
+  ) {
+    content()
   }
 }
 
@@ -353,9 +406,9 @@ private fun BottomNavItem(
           .graphicsLayer { scaleX = pillScaleX }
           .drawWithCache {
             val cr = CornerRadius(16.dp.toPx(), 16.dp.toPx())
-            val pillColor = pillBg
             onDrawBehind {
-              if (pillColor != Color.Transparent) {
+              val pillColor = pillBg
+              if (pillColor.alpha > 0.005f) {
                 drawRoundRect(color = pillColor, cornerRadius = cr)
               }
             }

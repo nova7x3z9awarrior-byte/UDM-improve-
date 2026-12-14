@@ -91,5 +91,76 @@ object ChecksumHelper {
     }.getOrNull()
   }
 
+  fun parseServerChecksumHeaders(
+    contentMd5: String?,
+    digest: String?,
+    reprDigest: String?
+  ): String? {
+    if (!reprDigest.isNullOrBlank()) {
+      Regex("""sha-256=:([A-Za-z0-9+/=_-]+):""", RegexOption.IGNORE_CASE)
+        .find(reprDigest)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.let { b64 ->
+          decodeBase64Compat(b64)?.takeIf { it.size == 32 }?.let { return "sha256:${it.toHex()}" }
+        }
+    }
+    if (!digest.isNullOrBlank()) {
+      Regex("""sha-256=([A-Za-z0-9+/=_-]+)""", RegexOption.IGNORE_CASE)
+        .find(digest)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.let { b64 ->
+          decodeBase64Compat(b64)?.takeIf { it.size == 32 }?.let { return "sha256:${it.toHex()}" }
+        }
+      Regex("""md5=([A-Za-z0-9+/=_-]+)""", RegexOption.IGNORE_CASE)
+        .find(digest)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.let { b64 ->
+          decodeBase64Compat(b64)?.takeIf { it.size == 16 }?.let { return "md5:${it.toHex()}" }
+        }
+    }
+    if (!contentMd5.isNullOrBlank()) {
+      val trimmed = contentMd5.trim()
+      decodeBase64Compat(trimmed)?.takeIf { it.size == 16 }?.let { return "md5:${it.toHex()}" }
+    }
+    return null
+  }
+
+  private fun decodeBase64Compat(input: String): ByteArray? {
+    val clean = input.trim().replace('-', '+').replace('_', '/')
+    if (clean.isEmpty()) return null
+    val padded =
+      when (clean.length % 4) {
+        0 -> clean
+        2 -> "$clean=="
+        3 -> "$clean="
+        else -> return null
+      }
+    val out = ArrayList<Byte>((padded.length * 3) / 4)
+    var buffer = 0
+    var bits = 0
+    for (ch in padded) {
+      if (ch == '=') break
+      val v =
+        when (ch) {
+          in 'A'..'Z' -> ch - 'A'
+          in 'a'..'z' -> ch - 'a' + 26
+          in '0'..'9' -> ch - '0' + 52
+          '+' -> 62
+          '/' -> 63
+          else -> return null
+        }
+      buffer = (buffer shl 6) or v
+      bits += 6
+      if (bits >= 8) {
+        bits -= 8
+        out.add(((buffer ushr bits) and 0xFF).toByte())
+      }
+    }
+    return out.toByteArray()
+  }
+
   private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 }

@@ -57,7 +57,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -106,6 +109,7 @@ private data class SettingsRowDef(
 @Composable
 fun SettingsScreen(
   viewModel: UdmViewModel,
+  isTabActive: Boolean = true,
   modifier: Modifier = Modifier
 ) {
   var subStack by remember { mutableStateOf<List<SettingsDest>>(emptyList()) }
@@ -113,12 +117,14 @@ fun SettingsScreen(
   val scrollState = rememberScrollState()
 
   if (subStack.isNotEmpty()) {
-    SettingsSubScreenHost(
-      dest = subStack.last(),
-      viewModel = viewModel,
-      onNavigate = { next -> subStack = subStack + next },
-      onBack = { subStack = subStack.dropLast(1) }
-    )
+    CompositionLocalProvider(LocalSettingsBackEnabled provides isTabActive) {
+      SettingsSubScreenHost(
+        dest = subStack.last(),
+        viewModel = viewModel,
+        onNavigate = { next -> subStack = subStack + next },
+        onBack = { subStack = subStack.dropLast(1) }
+      )
+    }
     return
   }
 
@@ -130,6 +136,13 @@ fun SettingsScreen(
   val searchSources by viewModel.searchSources.collectAsStateWithLifecycle()
   val feeds by viewModel.feeds.collectAsStateWithLifecycle()
   val watches by viewModel.watches.collectAsStateWithLifecycle()
+
+  LaunchedEffect(isTabActive) {
+    if (isTabActive) {
+      kotlinx.coroutines.yield()
+      viewModel.refreshSystemWarnings()
+    }
+  }
 
   LifecycleResumeEffect(Unit) {
     viewModel.refreshSystemWarnings()
@@ -364,28 +377,32 @@ fun SettingsScreen(
     }
 
     grouped.forEach { (groupName, rows) ->
-      Text(
-        groupName,
-        style = MaterialTheme.typography.bodySmall,
-        color = colors.textSecondary,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(start = 2.dp, top = 6.dp, bottom = 8.dp)
-      )
-      SettingsCard(modifier = Modifier.padding(bottom = 12.dp)) {
-        rows.forEachIndexed { idx, row ->
-          SettingsListRow(
-            row = row,
-            onClick = {
-              keyboard?.hide()
-              searchQuery = ""
-              subStack = listOf(row.dest)
+      key(groupName) {
+        Text(
+          groupName,
+          style = MaterialTheme.typography.bodySmall,
+          color = colors.textSecondary,
+          fontWeight = FontWeight.Medium,
+          modifier = Modifier.padding(start = 2.dp, top = 6.dp, bottom = 8.dp)
+        )
+        SettingsCard(modifier = Modifier.padding(bottom = 12.dp)) {
+          rows.forEachIndexed { idx, row ->
+            key(row.dest) {
+              SettingsListRow(
+                row = row,
+                onClick = {
+                  keyboard?.hide()
+                  searchQuery = ""
+                  subStack = listOf(row.dest)
+                }
+              )
+              if (idx < rows.lastIndex) {
+                HorizontalDivider(
+                  color = colors.border.copy(alpha = 0.7f),
+                  modifier = Modifier.padding(start = 60.dp)
+                )
+              }
             }
-          )
-          if (idx < rows.lastIndex) {
-            HorizontalDivider(
-              color = colors.border.copy(alpha = 0.7f),
-              modifier = Modifier.padding(start = 60.dp)
-            )
           }
         }
       }

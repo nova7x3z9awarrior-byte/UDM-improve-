@@ -183,24 +183,30 @@ fun SearchScreen(
     ) {
       items(SEARCH_CATEGORIES, key = { it }, contentType = { "search_category" }) { cat ->
         val selected = searchState.selectedCategory == cat
-        val chipBg = if (selected) colors.raised else colors.card
-        val chipBorder = if (selected) colors.accent else colors.border
         Box(
           modifier =
             Modifier.drawWithCache {
                 val r = 22.dp.toPx()
                 val cr = CornerRadius(r, r)
-                val stroke = if (selected) 1.5.dp.toPx() else 1.dp.toPx()
-                val half = stroke / 2f
-                val borderStroke = Stroke(stroke)
+                val selectedStroke = 1.5.dp.toPx()
+                val normalStroke = 1.dp.toPx()
+                val selectedStyle = Stroke(selectedStroke)
+                val normalStyle = Stroke(normalStroke)
+                val selectedHalf = selectedStroke / 2f
+                val normalHalf = normalStroke / 2f
                 onDrawBehind {
+                  val chipBg = if (selected) colors.raised else colors.card
+                  val chipBorder = if (selected) colors.accent else colors.border
+                  val stroke = if (selected) selectedStroke else normalStroke
+                  val half = if (selected) selectedHalf else normalHalf
+                  val borderStyle = if (selected) selectedStyle else normalStyle
                   drawRoundRect(color = chipBg, cornerRadius = cr)
                   drawRoundRect(
                     color = chipBorder,
                     topLeft = Offset(half, half),
                     size = Size(size.width - stroke, size.height - stroke),
                     cornerRadius = cr,
-                    style = borderStroke
+                    style = borderStyle
                   )
                 }
               }

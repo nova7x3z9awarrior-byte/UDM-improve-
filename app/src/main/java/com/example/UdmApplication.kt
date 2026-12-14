@@ -291,8 +291,36 @@ class UdmApplication : Application(), Configuration.Provider {
   @Synchronized
   fun applyCloudflareDnsState(enabled: Boolean) {
     cloudflareDnsActive = enabled
-    if (!enabled) {
+    if (enabled) {
+      val port = runCatching { cloudflareDnsProxyServer.start() }.getOrDefault(-1)
+      if (port > 0 && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+        val proxyConfig =
+          ProxyConfig.Builder()
+            .addProxyRule("127.0.0.1:$port")
+            .addDirect()
+            .build()
+        runCatching {
+          ProxyController.getInstance().setProxyOverride(proxyConfig, mainThreadExecutor) {
+            isWebViewProxyOverrideActive = true
+          }
+        }.onFailure {
+          isWebViewProxyOverrideActive = false
+        }
+      }
+    } else {
       cloudflareDnsResolver.clearCache()
+      if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+        runCatching {
+          ProxyController.getInstance().clearProxyOverride(mainThreadExecutor) {
+            isWebViewProxyOverrideActive = false
+          }
+        }.onFailure {
+          isWebViewProxyOverrideActive = false
+        }
+      } else {
+        isWebViewProxyOverrideActive = false
+      }
+      runCatching { cloudflareDnsProxyServer.stop() }
     }
   }
 

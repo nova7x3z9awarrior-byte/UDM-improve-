@@ -42,10 +42,10 @@ class CloudflareDnsResolver(
   private val dohClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
       .proxy(Proxy.NO_PROXY)
-      .connectTimeout(4, TimeUnit.SECONDS)
-      .readTimeout(4, TimeUnit.SECONDS)
-      .writeTimeout(4, TimeUnit.SECONDS)
-      .callTimeout(5, TimeUnit.SECONDS)
+      .connectTimeout(2500, TimeUnit.MILLISECONDS)
+      .readTimeout(2500, TimeUnit.MILLISECONDS)
+      .writeTimeout(2500, TimeUnit.MILLISECONDS)
+      .callTimeout(3000, TimeUnit.MILLISECONDS)
       .build()
   }
 
@@ -217,7 +217,7 @@ class CloudflareDnsProxyServer(
       runCatching {
         clientSock.soTimeout = 30_000
         clientSock.tcpNoDelay = true
-        val input = BufferedInputStream(clientSock.getInputStream(), 8192)
+        val input = BufferedInputStream(clientSock.getInputStream(), 64 * 1024)
         val output = clientSock.getOutputStream()
 
         val headerLines = readHeaderLines(input) ?: return
@@ -376,7 +376,7 @@ class CloudflareDnsProxyServer(
   }
 
   private fun copyExactBytes(input: InputStream, output: OutputStream, totalBytes: Long) {
-    val buf = ByteArray(16 * 1024)
+    val buf = ByteArray(64 * 1024)
     var remaining = totalBytes
     while (remaining > 0L) {
       val toRead = minOf(remaining, buf.size.toLong()).toInt()
@@ -388,12 +388,18 @@ class CloudflareDnsProxyServer(
   }
 
   private fun pipeStream(input: InputStream, output: OutputStream) {
-    val buf = ByteArray(16 * 1024)
-    while (true) {
-      val read = input.read(buf)
-      if (read <= 0) break
-      output.write(buf, 0, read)
-      output.flush()
+    val buf = ByteArray(64 * 1024)
+    try {
+      while (true) {
+        val read = input.read(buf)
+        if (read <= 0) break
+        output.write(buf, 0, read)
+        if (input.available() == 0) {
+          output.flush()
+        }
+      }
+    } finally {
+      runCatching { output.flush() }
     }
   }
 }

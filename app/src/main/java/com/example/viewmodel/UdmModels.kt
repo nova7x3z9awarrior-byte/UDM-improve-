@@ -97,7 +97,16 @@ data class SearchUiState(
 data class PendingPopupPrompt(
   val tabId: String,
   val sourceHost: String,
-  val targetUrl: String
+  val targetUrl: String,
+  val isRedirect: Boolean = false
+)
+
+@Immutable
+data class PendingSslErrorPrompt(
+  val tabId: String,
+  val host: String,
+  val url: String,
+  val primaryError: Int
 )
 
 @Immutable

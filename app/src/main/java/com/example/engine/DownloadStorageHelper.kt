@@ -23,6 +23,11 @@ internal data class PublishedOutput(
   val fileName: String
 )
 
+data class TempCleanupResult(
+  val removedFiles: Int,
+  val freedBytes: Long
+)
+
 /**
  * Storage path resolution, SAF export, MediaStore publishing, duplicate checking,
  * active staging path reservation, and file cleanup extracted from HttpDownloadEngine.
@@ -378,6 +383,63 @@ internal class DownloadStorageHelper(private val context: Context) {
         runCatching { context.contentResolver.delete(uri, null, null) }
       }
     }
+  }
+
+  fun scanAndCleanOrphanedTempFiles(
+    activeTargetPaths: Set<String>,
+    maxAgeMs: Long = 24L * 3600_000L,
+    dryRun: Boolean = false
+  ): TempCleanupResult {
+    val root = baseDownloadDir()
+    if (!root.exists()) return TempCleanupResult(0, 0L)
+    val cutoff = System.currentTimeMillis() - maxAgeMs.coerceAtLeast(0L)
+    val suffixes =
+      listOf(
+        ".udmpart.dashv.mp4",
+        ".udmpart.dasha.m4a",
+        ".udmpart.raw.ts",
+        ".udmpart.remux.mp4",
+        ".udmpart.hlsckpt",
+        ".udmpart.dashckpt",
+        ".udmpart",
+        ".hlsckpt",
+        ".dashckpt"
+      )
+
+    var removedCount = 0
+    var freedBytes = 0L
+
+    fun stripTempSuffix(absPath: String): String? {
+      for (suffix in suffixes) {
+        if (absPath.endsWith(suffix, ignoreCase = true)) {
+          return absPath.dropLast(suffix.length)
+        }
+      }
+      val hlsGroupIdx = absPath.indexOf(".udmpart.hlsgrp_")
+      if (hlsGroupIdx > 0) return absPath.substring(0, hlsGroupIdx)
+      return null
+    }
+
+    fun fileTreeSize(target: File): Long =
+      if (target.isDirectory) target.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+      else target.length()
+
+    root.walkBottomUp().forEach { entry ->
+      if (entry == root) return@forEach
+      val basePath = stripTempSuffix(entry.absolutePath) ?: return@forEach
+      if (basePath in activeTargetPaths) return@forEach
+      if (maxAgeMs > 0L && entry.lastModified() >= cutoff) return@forEach
+      val size = fileTreeSize(entry)
+      val ok =
+        if (dryRun) true
+        else if (entry.isDirectory) entry.deleteRecursively() else entry.delete()
+      if (ok) {
+        removedCount++
+        freedBytes += size
+      }
+    }
+
+    return TempCleanupResult(removedFiles = removedCount, freedBytes = freedBytes)
   }
 
   fun uniqueFile(dir: File, name: String): File =

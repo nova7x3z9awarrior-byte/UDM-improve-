@@ -353,4 +353,21 @@ class UdmBrowserPrivacyAndMediaTest {
       runCatching { echoServer.close() }
     }
   }
+
+  @Test
+  fun mediaDetection_samePathQueryChangePreservesBaseUrlAndSiteDesktopPersists() = kotlinx.coroutines.runBlocking {
+    assertEquals(
+      com.example.ui.browser.normalizeSessionPageBaseUrl("https://video.example.com/watch?v=abc&t=12"),
+      com.example.ui.browser.normalizeSessionPageBaseUrl("https://video.example.com/watch?v=abc&t=99#player")
+    )
+
+    val app = ApplicationProvider.getApplicationContext<UdmApplication>()
+    val vm = UdmViewModel(app)
+    vm.setSiteDesktopMode("desktop.example.com", true)
+    kotlinx.coroutines.delay(150)
+    assertTrue(vm.resolveDesktopModeForHost("https://desktop.example.com/watch", fallback = false))
+    vm.setSiteDesktopMode("desktop.example.com", false)
+    kotlinx.coroutines.delay(150)
+    assertFalse(vm.resolveDesktopModeForHost("https://desktop.example.com/watch", fallback = true))
+  }
 }

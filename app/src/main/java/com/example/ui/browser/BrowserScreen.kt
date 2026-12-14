@@ -128,6 +128,7 @@ fun BrowserScreen(
   viewModel: UdmViewModel,
   onNavigateTab: (MainTab) -> Unit,
   onExitApp: () -> Unit,
+  isTabActive: Boolean = true,
   modifier: Modifier = Modifier
 ) {
   val colors = LocalUdmColors.current
@@ -256,6 +257,7 @@ fun BrowserScreen(
   val siteRules by viewModel.siteRules.collectAsStateWithLifecycle()
   val isScanningMedia by viewModel.isScanningBrowserMedia.collectAsStateWithLifecycle()
   val pendingPopupPrompt by viewModel.pendingPopupPrompt.collectAsStateWithLifecycle()
+  val pendingSslErrorPrompt by viewModel.pendingSslErrorPrompt.collectAsStateWithLifecycle()
   val pendingDownloadConfirm by viewModel.pendingDownloadConfirm.collectAsStateWithLifecycle()
   val activeRelinkTarget by viewModel.activeRelinkTarget.collectAsStateWithLifecycle()
   var showManualRelinkDialog by remember { mutableStateOf(false) }
@@ -459,7 +461,22 @@ fun BrowserScreen(
       addressInput.text.isNotBlank() &&
       addressSuggestions.isNotEmpty()
 
-  BackHandler(enabled = true) {
+  LaunchedEffect(isTabActive) {
+    if (!isTabActive) {
+      if (isAddressFocused) {
+        dismissAddressBarFocus()
+      }
+      showRightMenu = false
+      if (customVideoView != null) {
+        runCatching { customVideoCallback?.onCustomViewHidden() }
+        customVideoView = null
+        customVideoCallback = null
+        fullscreenVideoIsPortrait = null
+      }
+    }
+  }
+
+  BackHandler(enabled = isTabActive) {
     when {
       customVideoView != null -> {
         customVideoCallback?.onCustomViewHidden()
@@ -510,8 +527,9 @@ fun BrowserScreen(
 
   fun navigateActiveTab(rawInput: String) {
     val resolved = viewModel.resolveSearchEngineUrl(rawInput, settings)
+    val nextDesktop = viewModel.resolveDesktopModeForHost(resolved, settings.desktopModeDefault)
     viewModel.updateTabState(activeTab.id) {
-      it.copy(url = resolved, isLoading = true)
+      it.copy(url = resolved, isLoading = true, desktopMode = nextDesktop)
     }
     viewModel.switchDetectionServerSession(
       tabId = activeTab.id,
@@ -522,6 +540,12 @@ fun BrowserScreen(
     val wv = viewModel.webViewPool[activeTab.id]
     val headers = app.adBlockEngine.gpcRequestHeaders(settings.sendGpcSignal)
     if (wv != null) {
+      val desiredUa =
+        if (nextDesktop) "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        else VideoExtractorEngine.DEFAULT_UA
+      if (wv.settings.userAgentString != desiredUa) {
+        wv.settings.userAgentString = desiredUa
+      }
       if (headers.isNotEmpty()) wv.loadUrl(resolved, headers) else wv.loadUrl(resolved)
     }
   }
@@ -746,6 +770,7 @@ fun BrowserScreen(
               stripTrackingParams = settings.stripTrackingParams,
               httpsFirst = settings.httpsFirst,
               softwareLayerFallback = activeTab.softwareLayerFallback,
+              isTabActive = isTabActive,
               webViewPool = viewModel.webViewPool,
               app = app,
               onWebViewActivated = {
@@ -765,6 +790,7 @@ fun BrowserScreen(
               onProgressUpdate = { p -> activeLoadProgress.intValue = p },
               onStateChange = { title, url, loading, progress, canBack, canFwd ->
                 activeLoadProgress.intValue = progress
+                val urlChanged = url.isNotBlank() && url != activeTab.url
                 viewModel.updateTabState(activeTab.id) {
                   it.copy(
                     title = title.ifBlank { it.title },
@@ -776,7 +802,9 @@ fun BrowserScreen(
                     isSecure = url.startsWith("https://")
                   )
                 }
-                viewModel.updateSessionMediaTitles(activeTab.id, "", url)
+                if (urlChanged) {
+                  viewModel.updateSessionMediaTitles(activeTab.id, "", url)
+                }
               },
               onPageFinished = { title, url ->
                 isPullRefreshing = false
@@ -784,6 +812,10 @@ fun BrowserScreen(
                 viewModel.updateSessionMediaTitles(activeTab.id, "", url)
               },
               onPageNavigationReset = { pageUrl ->
+                val siteDesktop = viewModel.resolveDesktopModeForHost(pageUrl, activeTab.desktopMode)
+                if (siteDesktop != activeTab.desktopMode) {
+                  viewModel.updateTabState(activeTab.id) { it.copy(desktopMode = siteDesktop) }
+                }
                 viewModel.switchDetectionServerSession(
                   tabId = activeTab.id,
                   serverIdentity = "page",
@@ -855,7 +887,9 @@ fun BrowserScreen(
                 }
               },
               onPopupNewTab = { popupUrl -> viewModel.newBrowserTab(popupUrl, activeTab.isIncognito) },
-              onAskPopup = { sourceHost, targetUrl -> viewModel.showPopupPrompt(activeTab.id, sourceHost, targetUrl) },
+              onAskPopup = { sourceHost, targetUrl, isRedirect ->
+                viewModel.showPopupPrompt(activeTab.id, sourceHost, targetUrl, isRedirect)
+              },
               onLogBlockedPopup = { sourceHost, targetUrl, reason ->
                 viewModel.logBlockedPopup(sourceHost, targetUrl, reason)
               },
@@ -888,7 +922,10 @@ fun BrowserScreen(
                 customVideoCallback = null
                 fullscreenVideoIsPortrait = null
               },
-              onVideoAspectDetected = { isPortrait -> fullscreenVideoIsPortrait = isPortrait }
+              onVideoAspectDetected = { isPortrait -> fullscreenVideoIsPortrait = isPortrait },
+              onSslErrorPrompt = { host, url, primaryError, handler ->
+                viewModel.showSslErrorPrompt(activeTab.id, host, url, primaryError, handler)
+              }
             )
           }
 
@@ -1005,154 +1042,34 @@ fun BrowserScreen(
 
     val prompt = pendingPopupPrompt
     if (prompt != null && prompt.tabId == activeTab.id) {
-      val promptHost =
-        remember(prompt.sourceHost, prompt.targetUrl) {
-          prompt.sourceHost
-            .ifBlank { runCatching { Uri.parse(prompt.targetUrl).host.orEmpty() }.getOrDefault("") }
-            .removePrefix("www.")
-            .ifBlank { "this site" }
-        }
-      val blockAndDismiss: () -> Unit = {
-        viewModel.logBlockedPopup(
-          prompt.sourceHost.ifBlank { promptHost },
-          prompt.targetUrl,
-          "Blocked by dismissing pop-up prompt"
-        )
-        viewModel.dismissPopupPrompt()
-      }
-      Box(
-        modifier =
-          Modifier.fillMaxSize()
-            .zIndex(15f)
-            .clickable(
-              interactionSource = remember { MutableInteractionSource() },
-              indication = null,
-              onClick = blockAndDismiss
-            )
-            .testTag("popup_permission_scrim")
-      ) {
-        Surface(
-          color = colors.card,
-          shape = RoundedCornerShape(16.dp),
-          border = BorderStroke(1.dp, colors.border),
-          shadowElevation = 10.dp,
-          modifier =
-            Modifier.align(Alignment.BottomCenter)
-              .padding(horizontal = 12.dp, vertical = 8.dp)
-              .widthIn(max = 360.dp)
-              .fillMaxWidth()
-              .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-              ) {}
-              .testTag("popup_permission_card")
-        ) {
-          Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Text(
-                text = "Pop-up redirect",
-                color = colors.textPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-              )
-              Spacer(Modifier.width(8.dp))
-              Text(
-                text = promptHost,
-                color = colors.textSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-              )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              TextButton(
-                onClick = {
-                  viewModel.setSitePopupPolicy(promptHost, "ALLOW")
-                  viewModel.newBrowserTab(prompt.targetUrl, activeTab.isIncognito)
-                  viewModel.dismissPopupPrompt()
-                },
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                modifier =
-                  Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 36.dp)
-                    .testTag("popup_always_allow_button")
-              ) {
-                Text(
-                  text = "Always allow",
-                  color = colors.accent,
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  maxLines = 1,
-                  softWrap = false
-                )
-              }
-              OutlinedButton(
-                onClick = {
-                  viewModel.newBrowserTab(prompt.targetUrl, activeTab.isIncognito)
-                  viewModel.dismissPopupPrompt()
-                },
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, colors.border),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                modifier =
-                  Modifier.weight(1f)
-                    .defaultMinSize(minWidth = 1.dp, minHeight = 36.dp)
-                    .testTag("popup_allow_once_button")
-              ) {
-                Text(
-                  text = "Allow once",
-                  color = colors.textPrimary,
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  maxLines = 1,
-                  softWrap = false,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-              Button(
-                onClick = {
-                  viewModel.logBlockedPopup(
-                    prompt.sourceHost.ifBlank { promptHost },
-                    prompt.targetUrl,
-                    "Blocked by user prompt"
-                  )
-                  viewModel.dismissPopupPrompt()
-                },
-                shape = RoundedCornerShape(10.dp),
-                colors =
-                  ButtonDefaults.buttonColors(
-                    containerColor = colors.error,
-                    contentColor = Color(0xFF05070A)
-                  ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier =
-                  Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 36.dp)
-                    .testTag("popup_block_button")
-              ) {
-                Text(
-                  text = "Block",
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.Bold,
-                  maxLines = 1,
-                  softWrap = false
-                )
-              }
-            }
+      BrowserPopupRedirectCard(
+        prompt = prompt,
+        onAlwaysAllow = { promptHost ->
+          viewModel.setSitePopupPolicy(promptHost, "ALLOW")
+          if (prompt.isRedirect) {
+            viewModel.allowRedirectAndNavigateActiveTab(activeTab.id, prompt.targetUrl)
+          } else {
+            viewModel.newBrowserTab(prompt.targetUrl, activeTab.isIncognito)
           }
+          viewModel.dismissPopupPrompt()
+        },
+        onAllowOnce = {
+          if (prompt.isRedirect) {
+            viewModel.allowRedirectAndNavigateActiveTab(activeTab.id, prompt.targetUrl)
+          } else {
+            viewModel.newBrowserTab(prompt.targetUrl, activeTab.isIncognito)
+          }
+          viewModel.dismissPopupPrompt()
+        },
+        onBlock = { promptHost ->
+          viewModel.logBlockedPopup(
+            prompt.sourceHost.ifBlank { promptHost },
+            prompt.targetUrl,
+            if (prompt.isRedirect) "Blocked redirect by user prompt" else "Blocked by user prompt"
+          )
+          viewModel.dismissPopupPrompt()
         }
-      }
+      )
     }
 
     LeftTabDrawerOverlay(
@@ -1203,6 +1120,9 @@ fun BrowserScreen(
       onToggleDesktop = {
         val next = !activeTab.desktopMode
         viewModel.updateTabState(activeTab.id) { it.copy(desktopMode = next) }
+        if (currentHost.isNotBlank()) {
+          viewModel.setSiteDesktopMode(currentHost, next)
+        }
         viewModel.webViewPool[activeTab.id]?.let { wv ->
           wv.settings.userAgentString =
             if (next) "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
@@ -1258,7 +1178,7 @@ fun BrowserScreen(
       },
       onRememberTabsAndExit = {
         viewModel.updateSettings { it.copy(rememberTabsOnExit = true) }
-        viewModel.persistNormalTabs()
+        viewModel.persistNormalTabsNow()
         onExitApp()
       },
       onExitBrowser = {
@@ -1549,222 +1469,14 @@ fun BrowserScreen(
       }
     )
   }
-}
 
-@Composable
-private fun BrowserStartPage(
-  showFrequent: Boolean,
-  showBookmarks: Boolean,
-  frequentSites: List<Triple<String, String, String>>,
-  bookmarks: List<BookmarkEntity>,
-  onNavigate: (String) -> Unit
-) {
-  val colors = LocalUdmColors.current
-  if (!showFrequent && !showBookmarks) {
-    Column(
-      modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
-      horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-      Spacer(Modifier.height(48.dp))
-      Box(
-        modifier =
-          Modifier.size(52.dp).drawWithCache {
-            val r = 14.dp.toPx()
-            val cr = CornerRadius(r, r)
-            val stroke = 1.dp.toPx()
-            val strokeStyle = Stroke(stroke)
-            val topLeft = Offset(stroke / 2f, stroke / 2f)
-            val borderSize = Size(size.width - stroke, size.height - stroke)
-            val bgColor = colors.raised
-            val borderColor = colors.border
-            onDrawBehind {
-              drawRoundRect(color = bgColor, cornerRadius = cr)
-              drawRoundRect(
-                color = borderColor,
-                topLeft = topLeft,
-                size = borderSize,
-                cornerRadius = cr,
-                style = strokeStyle
-              )
-            }
-          },
-        contentAlignment = Alignment.Center
-      ) {
-        Icon(
-          imageVector = UdmPixelIcons.Bookmark,
-          contentDescription = null,
-          tint = colors.textSecondary,
-          modifier = Modifier.size(22.dp)
-        )
-      }
-      Spacer(Modifier.height(18.dp))
-      Text(
-        "No bookmarks yet",
-        style = MaterialTheme.typography.headlineSmall,
-        color = colors.textPrimary,
-        fontWeight = FontWeight.Bold
-      )
-      Spacer(Modifier.height(8.dp))
-      Text(
-        "Open a page, then choose Bookmark from the page menu.",
-        style = MaterialTheme.typography.bodyLarge,
-        color = colors.textSecondary,
-        textAlign = TextAlign.Center
-      )
-    }
-  } else {
-    val startPageListState = rememberLazyListState()
-    val frequentPairs = remember(frequentSites) { frequentSites.chunked(2) }
-    LazyColumn(
-      state = startPageListState,
-      flingBehavior = ScrollableDefaults.flingBehavior(),
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      if (showFrequent) {
-        item(key = "hdr_frequent", contentType = "section_header") {
-          Text(
-            "Often visited",
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.textPrimary,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(bottom = 2.dp)
-          )
-        }
-        items(
-          frequentPairs,
-          key = { pair -> pair.joinToString("|") { it.first } },
-          contentType = { "frequent_pair" }
-        ) { rowItems ->
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-          ) {
-            rowItems.forEach { (host, _, url) ->
-              Row(
-                modifier =
-                  Modifier.weight(1f)
-                    .drawWithCache {
-                      val r = 12.dp.toPx()
-                      val cr = CornerRadius(r, r)
-                      val stroke = 1.dp.toPx()
-                      val half = stroke / 2f
-                      val borderStroke = Stroke(stroke)
-                      val cardColor = colors.card
-                      val borderColor = colors.border
-                      onDrawBehind {
-                        drawRoundRect(color = cardColor, cornerRadius = cr)
-                        drawRoundRect(
-                          color = borderColor,
-                          topLeft = Offset(half, half),
-                          size = Size(size.width - stroke, size.height - stroke),
-                          cornerRadius = cr,
-                          style = borderStroke
-                        )
-                      }
-                    }
-                    .clickable { onNavigate(url) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-              ) {
-                Box(
-                  modifier =
-                    Modifier.size(28.dp).drawWithCache {
-                      val r = 8.dp.toPx()
-                      val cr = CornerRadius(r, r)
-                      val stroke = 1.dp.toPx()
-                      val half = stroke / 2f
-                      val borderStroke = Stroke(stroke)
-                      val containerColor = colors.accentContainer
-                      val borderColor = colors.accent.copy(alpha = 0.4f)
-                      onDrawBehind {
-                        drawRoundRect(color = containerColor, cornerRadius = cr)
-                        drawRoundRect(
-                          color = borderColor,
-                          topLeft = Offset(half, half),
-                          size = Size(size.width - stroke, size.height - stroke),
-                          cornerRadius = cr,
-                          style = borderStroke
-                        )
-                      }
-                    },
-                  contentAlignment = Alignment.Center
-                ) {
-                  Text(
-                    text = host.firstOrNull()?.uppercaseChar()?.toString() ?: "W",
-                    color = colors.accent,
-                    fontFamily = SpaceMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
-                  )
-                }
-                Text(
-                  text = host,
-                  color = colors.textPrimary,
-                  style = MaterialTheme.typography.bodySmall,
-                  fontWeight = FontWeight.Medium,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.weight(1f)
-                )
-              }
-            }
-            if (rowItems.size == 1) {
-              Spacer(Modifier.weight(1f))
-            }
-          }
-        }
-      }
-
-      if (showBookmarks) {
-        item(key = "hdr_bookmarks", contentType = "section_header") {
-          Text(
-            "Bookmarks",
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.textPrimary,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = if (showFrequent) 6.dp else 0.dp, bottom = 2.dp)
-          )
-        }
-        items(bookmarks, key = { it.id }, contentType = { "start_bookmark" }) { bm ->
-          Row(
-            modifier =
-              Modifier.fillMaxWidth()
-                .drawWithCache {
-                  val r = 12.dp.toPx()
-                  val cr = CornerRadius(r, r)
-                  val stroke = 1.dp.toPx()
-                  val half = stroke / 2f
-                  val borderStroke = Stroke(stroke)
-                  val cardColor = colors.card
-                  val borderColor = colors.border
-                  onDrawBehind {
-                    drawRoundRect(color = cardColor, cornerRadius = cr)
-                    drawRoundRect(
-                      color = borderColor,
-                      topLeft = Offset(half, half),
-                      size = Size(size.width - stroke, size.height - stroke),
-                      cornerRadius = cr,
-                      style = borderStroke
-                    )
-                  }
-                }
-                .clickable { onNavigate(bm.url) }
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Icon(UdmPixelIcons.Bookmark, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Text(bm.title, color = colors.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-              Text(bm.url, color = colors.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-          }
-        }
-      }
-    }
+  val sslPrompt = pendingSslErrorPrompt
+  if (sslPrompt != null && sslPrompt.tabId == activeTab.id) {
+    SslErrorWarningDialog(
+      prompt = sslPrompt,
+      onGoBack = { viewModel.resolveSslErrorPrompt(proceed = false) },
+      onProceed = { viewModel.resolveSslErrorPrompt(proceed = true) }
+    )
   }
 }
 

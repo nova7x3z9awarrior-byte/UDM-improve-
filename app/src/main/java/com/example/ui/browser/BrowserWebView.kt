@@ -53,6 +53,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.example.UdmApplication
 import com.example.engine.DetectedMediaItem
 import com.example.engine.MediaSniffer
@@ -61,8 +63,36 @@ import com.example.engine.VideoExtractorEngine
 import com.example.ui.theme.LocalUdmColors
 import java.io.ByteArrayInputStream
 import java.util.Collections
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
+
+const val INCOGNITO_PROFILE_NAME = "udm_incognito"
+private const val DESKTOP_USER_AGENT =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+
+private val DIRECT_BINARY_MIME_MAP = mapOf(
+  ".apk" to "application/vnd.android.package-archive",
+  ".zip" to "application/zip",
+  ".rar" to "application/vnd.rar",
+  ".7z" to "application/x-7z-compressed",
+  ".tar" to "application/x-tar",
+  ".gz" to "application/gzip",
+  ".bz2" to "application/x-bzip2",
+  ".xz" to "application/x-xz",
+  ".iso" to "application/x-iso9660-image",
+  ".torrent" to "application/x-bittorrent",
+  ".exe" to "application/vnd.microsoft.portable-executable",
+  ".msi" to "application/x-msi",
+  ".dmg" to "application/x-apple-diskimage",
+  ".deb" to "application/vnd.debian.binary-package",
+  ".rpm" to "application/x-rpm"
+)
+
+private fun guessBinaryDownloadMime(url: String): String? {
+  val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.US)
+  return DIRECT_BINARY_MIME_MAP.entries.firstOrNull { path.endsWith(it.key) }?.value
+}
 
 @Composable
 internal fun PullToRefreshIndicatorOverlay(
@@ -307,6 +337,7 @@ internal fun UdmWebViewContainer(
   stripTrackingParams: Boolean,
   httpsFirst: Boolean,
   softwareLayerFallback: Boolean,
+  isTabActive: Boolean = true,
   webViewPool: MutableMap<String, WebView>,
   app: UdmApplication,
   onWebViewActivated: () -> Unit,
@@ -324,7 +355,7 @@ internal fun UdmWebViewContainer(
   onRecordResource: (String) -> Unit,
   onDownloadRequest: (url: String, mime: String) -> Unit,
   onPopupNewTab: (String) -> Unit,
-  onAskPopup: (sourceHost: String, targetUrl: String) -> Unit,
+  onAskPopup: (sourceHost: String, targetUrl: String, isRedirect: Boolean) -> Unit,
   onLogBlockedPopup: (sourceHost: String, targetUrl: String, reason: String) -> Unit,
   onHideElementPicked: (selector: String) -> Unit,
   onRendererCrash: (didCrash: Boolean) -> Unit,
@@ -333,7 +364,8 @@ internal fun UdmWebViewContainer(
   onPullRefresh: () -> Unit,
   onShowCustomVideo: (View, WebChromeClient.CustomViewCallback?) -> Unit,
   onHideCustomVideo: () -> Unit,
-  onVideoAspectDetected: (Boolean) -> Unit
+  onVideoAspectDetected: (Boolean) -> Unit,
+  onSslErrorPrompt: (host: String, url: String, primaryError: Int, handler: SslErrorHandler) -> Unit = { _, _, _, h -> h.cancel() }
 ) {
   DisposableEffect(tabId, softwareLayerFallback) {
     webViewPool[tabId]?.onResume()
@@ -346,6 +378,7 @@ internal fun UdmWebViewContainer(
     factory = { ctx ->
       val host = PullRefreshWebViewHost(ctx).apply {
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        visibility = if (isTabActive) View.VISIBLE else View.GONE
         this.pullToRefreshEnabled = pullToRefreshEnabled
         this.hideElementMode = hideElementMode
         this.isRefreshing = isPullRefreshing
@@ -356,13 +389,20 @@ internal fun UdmWebViewContainer(
 
       val existing = webViewPool[tabId]
       if (existing != null) {
+        val desiredUa = if (desktopMode) DESKTOP_USER_AGENT else VideoExtractorEngine.DEFAULT_UA
+        if (existing.settings.userAgentString != desiredUa) {
+          existing.settings.userAgentString = desiredUa
+        }
         (existing.tag as? WebViewThreadSafeState)?.let { holder ->
+          holder.desktopMode = desktopMode
+          holder.userAgent = desiredUa
           holder.adBlockEnabled = globalAdBlock
           holder.cosmeticEnabled = cosmeticEnabled
           holder.blockPopupAds = blockPopupAds
           holder.redirectProtection = redirectProtection
           holder.popupPolicy = popupPolicy
           holder.hideElementMode = hideElementMode
+          holder.wasHideElementMode = hideElementMode
           holder.sendGpcSignal = sendGpcSignal
           holder.stripTrackingParams = stripTrackingParams
           holder.httpsFirst = httpsFirst
@@ -377,11 +417,16 @@ internal fun UdmWebViewContainer(
           holder.onPageMediaTitle = onPageMediaTitle
           holder.onVideoMetadataFound = onVideoMetadataFound
           holder.onDetectedSubtitle = onDetectedSubtitle
-        }
+          holder.onAskPopup = onAskPopup
+          holder.onSslErrorPrompt = onSslErrorPrompt
+          if (holder.lastAppliedDarkPages != darkPages) {
+            applyDarkPageSetting(existing.settings, darkPages)
+            holder.lastAppliedDarkPages = darkPages
+          }
+        } ?: applyDarkPageSetting(existing.settings, darkPages)
         if (existing.settings.textZoom != textZoomPercent) {
           existing.settings.textZoom = textZoomPercent
         }
-        applyDarkPageSetting(existing.settings, darkPages)
         val desiredLayer = if (softwareLayerFallback) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_NONE
         if (existing.layerType != desiredLayer) {
           existing.setLayerType(desiredLayer, null)
@@ -406,15 +451,16 @@ internal fun UdmWebViewContainer(
       val holder = WebViewThreadSafeState(
         currentUrl = initialUrl,
         currentTitle = "",
-        userAgent =
-          if (desktopMode) "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-          else VideoExtractorEngine.DEFAULT_UA,
+        userAgent = if (desktopMode) DESKTOP_USER_AGENT else VideoExtractorEngine.DEFAULT_UA,
+        desktopMode = desktopMode,
         adBlockEnabled = globalAdBlock,
         cosmeticEnabled = cosmeticEnabled,
         blockPopupAds = blockPopupAds,
         redirectProtection = redirectProtection,
         popupPolicy = popupPolicy,
         hideElementMode = hideElementMode,
+        wasHideElementMode = hideElementMode,
+        lastAppliedDarkPages = darkPages,
         sendGpcSignal = sendGpcSignal,
         stripTrackingParams = stripTrackingParams,
         httpsFirst = httpsFirst,
@@ -428,11 +474,16 @@ internal fun UdmWebViewContainer(
         onProgressUpdate = onProgressUpdate,
         onPageMediaTitle = onPageMediaTitle,
         onVideoMetadataFound = onVideoMetadataFound,
-        onDetectedSubtitle = onDetectedSubtitle
+        onDetectedSubtitle = onDetectedSubtitle,
+        onAskPopup = onAskPopup,
+        onSslErrorPrompt = onSslErrorPrompt
       )
 
       val created = WebView(ctx).apply {
         tag = holder
+        if (isIncognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+          runCatching { WebViewCompat.setProfile(this, INCOGNITO_PROFILE_NAME) }
+        }
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         isFocusable = true
         isFocusableInTouchMode = true
@@ -442,7 +493,12 @@ internal fun UdmWebViewContainer(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
           setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         }
-        val cookieManager = CookieManager.getInstance()
+        val cookieManager =
+          if (isIncognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            runCatching { WebViewCompat.getProfile(this).cookieManager }.getOrElse { CookieManager.getInstance() }
+          } else {
+            CookieManager.getInstance()
+          }
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(this, !isIncognito)
         overScrollMode =
@@ -453,7 +509,11 @@ internal fun UdmWebViewContainer(
           javaScriptEnabled = true
           domStorageEnabled = true
           databaseEnabled = !isIncognito
-          cacheMode = WebSettings.LOAD_DEFAULT
+          cacheMode = if (isIncognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+          if (isIncognito) {
+            @Suppress("DEPRECATION")
+            runCatching { saveFormData = false }
+          }
           allowFileAccess = true
           allowContentAccess = true
           useWideViewPort = true
@@ -470,12 +530,18 @@ internal fun UdmWebViewContainer(
           applyDarkPageSetting(this, darkPages)
         }
 
-        setOnTouchListener { _, ev ->
+        setOnTouchListener { v, ev ->
           when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
               holder.lastTouchXPx = ev.x
               holder.lastTouchYPx = ev.y
               holder.lastUserTouchMs = System.currentTimeMillis()
+              val hitType = runCatching { (v as? WebView)?.hitTestResult?.type }.getOrNull()
+                ?: WebView.HitTestResult.UNKNOWN_TYPE
+              holder.lastTouchWasAnchor =
+                hitType == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                hitType == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE ||
+                hitType == WebView.HitTestResult.ANCHOR_TYPE
             }
             MotionEvent.ACTION_MOVE -> {
               holder.lastTouchXPx = ev.x
@@ -650,7 +716,7 @@ internal fun UdmWebViewContainer(
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
               super.onPageStarted(view, url, favicon)
               if (!url.isNullOrBlank()) {
-                val base = url.substringBefore('#').trimEnd('/')
+                val base = normalizeSessionPageBaseUrl(url)
                 if (holder.lastSessionPageBaseUrl.isNotBlank() &&
                   !holder.lastSessionPageBaseUrl.equals(base, ignoreCase = true)
                 ) {
@@ -661,6 +727,7 @@ internal fun UdmWebViewContainer(
                   holder.onPageNavigationReset?.invoke(url)
                 }
                 holder.lastSessionPageBaseUrl = base
+                holder.lastReportedProgress = -1
                 holder.currentUrl = url
                 holder.userScriptsInjectedThisLoad = false
                 holder.notifiedBlockedUrls.clear()
@@ -740,6 +807,9 @@ internal fun UdmWebViewContainer(
                 onDownloadRequest(u, "application/x-bittorrent")
                 return true
               }
+              if (holder.allowedRedirectUrls.remove(u)) {
+                return false
+              }
               if (request.isRedirect) {
                 holder.redirectHopCount += 1
                 if (holder.currentUrl.startsWith("https://", true) && u.startsWith("http://", true)) {
@@ -749,8 +819,9 @@ internal fun UdmWebViewContainer(
                 holder.redirectHopCount = 0
               }
               val sourceHost = runCatching { Uri.parse(holder.currentUrl).host.orEmpty() }.getOrDefault("")
-              val hasRecentTouch = (System.currentTimeMillis() - holder.lastUserTouchMs) <= 2000L
-              val effectiveGesture = request.hasGesture() || hasRecentTouch
+              val hasRecentAnchorTouch =
+                (System.currentTimeMillis() - holder.lastUserTouchMs) <= 800L && holder.lastTouchWasAnchor
+              val effectiveGesture = request.hasGesture() || hasRecentAnchorTouch
               val decision =
                 app.adBlockEngine.evaluateNavigation(
                   targetUrl = u,
@@ -776,13 +847,22 @@ internal fun UdmWebViewContainer(
                   return true
                 }
                 NavigationAction.ASK_POPUP -> {
-                  view?.post { onAskPopup(sourceHost, u) }
+                  view?.post { holder.onAskPopup?.invoke(sourceHost, u, false) }
+                  return true
+                }
+                NavigationAction.ASK_REDIRECT -> {
+                  view?.post { holder.onAskPopup?.invoke(sourceHost, u, true) }
                   return true
                 }
                 NavigationAction.ALLOW -> Unit
               }
 
               if (request.isForMainFrame && !request.isRedirect && u.startsWith("http", true)) {
+                val binaryMime = guessBinaryDownloadMime(u)
+                if (binaryMime != null) {
+                  view?.post { onDownloadRequest(u, binaryMime) }
+                  return true
+                }
                 var nextUrl =
                   if (holder.stripTrackingParams) app.adBlockEngine.stripTrackingParameters(u, enabled = true)
                   else u
@@ -810,19 +890,31 @@ internal fun UdmWebViewContainer(
               handler: SslErrorHandler?,
               error: SslError?
             ) {
-              handler?.cancel()
               val failingUrl = error?.url.orEmpty()
               val host = runCatching { Uri.parse(failingUrl).host }.getOrNull()
-              if (!host.isNullOrBlank()) {
-                app.adBlockEngine.markHttpsFailed(host)
-              }
               val fallbackHttp = holder.upgradedFromHttpMap.remove(failingUrl)
               if (!fallbackHttp.isNullOrBlank() && view != null) {
+                handler?.cancel()
+                if (!host.isNullOrBlank()) {
+                  app.adBlockEngine.markHttpsFailed(host)
+                }
                 val headers = app.adBlockEngine.gpcRequestHeaders(holder.sendGpcSignal)
                 view.post {
                   if (headers.isNotEmpty()) view.loadUrl(fallbackHttp, headers)
                   else view.loadUrl(fallbackHttp)
                 }
+                return
+              }
+              if (!host.isNullOrBlank() && host in holder.sslProceedAllowedHosts) {
+                handler?.proceed()
+                return
+              }
+              val promptCb = holder.onSslErrorPrompt
+              if (handler != null && view != null && promptCb != null) {
+                val primaryErr = error?.primaryError ?: -1
+                view.post { promptCb(host.orEmpty(), failingUrl, primaryErr, handler) }
+              } else {
+                handler?.cancel()
               }
             }
 
@@ -895,7 +987,13 @@ internal fun UdmWebViewContainer(
 
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
               if (view != null) {
-                holder.onProgressUpdate?.invoke(newProgress)
+                if (newProgress >= 100 ||
+                  newProgress <= 5 ||
+                  kotlin.math.abs(newProgress - holder.lastReportedProgress) >= 8
+                ) {
+                  holder.lastReportedProgress = newProgress
+                  holder.onProgressUpdate?.invoke(newProgress)
+                }
                 val curUrl = view.url.orEmpty()
                 val curTitle = view.title.orEmpty()
                 if (curUrl.isNotBlank()) holder.currentUrl = curUrl
@@ -958,8 +1056,9 @@ internal fun UdmWebViewContainer(
 
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
               val sourceHost = runCatching { Uri.parse(holder.currentUrl).host.orEmpty() }.getOrDefault("")
-              val hasRecentTouch = (System.currentTimeMillis() - holder.lastUserTouchMs) <= 2000L
-              val effectiveGesture = isUserGesture || hasRecentTouch
+              val hasRecentAnchorTouch =
+                (System.currentTimeMillis() - holder.lastUserTouchMs) <= 800L && holder.lastTouchWasAnchor
+              val effectiveGesture = isUserGesture || hasRecentAnchorTouch
               val hit = view?.hitTestResult
               val hitType = hit?.type ?: WebView.HitTestResult.UNKNOWN_TYPE
               val href =
@@ -985,7 +1084,8 @@ internal fun UdmWebViewContainer(
                   )
                 when (decision.action) {
                   NavigationAction.ALLOW -> onPopupNewTab(href)
-                  NavigationAction.ASK_POPUP -> onAskPopup(sourceHost, href)
+                  NavigationAction.ASK_POPUP -> holder.onAskPopup?.invoke(sourceHost, href, false)
+                  NavigationAction.ASK_REDIRECT -> holder.onAskPopup?.invoke(sourceHost, href, true)
                   NavigationAction.BLOCK_POPUP -> {
                     app.adBlockEngine.recordPopupBlocked()
                     onLogBlockedPopup(sourceHost, href, decision.reason)
@@ -1019,7 +1119,8 @@ internal fun UdmWebViewContainer(
                     )
                   when (decision.action) {
                     NavigationAction.ALLOW -> onPopupNewTab(target)
-                    NavigationAction.ASK_POPUP -> onAskPopup(sourceHost, target)
+                    NavigationAction.ASK_POPUP -> holder.onAskPopup?.invoke(sourceHost, target, false)
+                    NavigationAction.ASK_REDIRECT -> holder.onAskPopup?.invoke(sourceHost, target, true)
                     NavigationAction.BLOCK_POPUP -> {
                       app.adBlockEngine.recordPopupBlocked()
                       onLogBlockedPopup(sourceHost, target, decision.reason)
@@ -1069,6 +1170,10 @@ internal fun UdmWebViewContainer(
       host
     },
     update = { host ->
+      val desiredVis = if (isTabActive) View.VISIBLE else View.GONE
+      if (host.visibility != desiredVis) {
+        host.visibility = desiredVis
+      }
       host.pullToRefreshEnabled = pullToRefreshEnabled
       host.hideElementMode = hideElementMode
       host.isRefreshing = isPullRefreshing
@@ -1080,7 +1185,6 @@ internal fun UdmWebViewContainer(
         wv.settings.textZoom = textZoomPercent
         wv.requestLayout()
       }
-      applyDarkPageSetting(wv.settings, darkPages)
       val desiredJsPopup = popupPolicy == "ALLOW" || popupPolicy == "ASK"
       if (wv.settings.javaScriptCanOpenWindowsAutomatically != desiredJsPopup) {
         wv.settings.javaScriptCanOpenWindowsAutomatically = desiredJsPopup
@@ -1095,17 +1199,33 @@ internal fun UdmWebViewContainer(
       if (wv.layerType != desiredLayer) {
         wv.setLayerType(desiredLayer, null)
       }
-      (wv.tag as? WebViewThreadSafeState)?.let { holder ->
+      val holder = wv.tag as? WebViewThreadSafeState
+      if (holder != null) {
+        if (holder.desktopMode != desktopMode) {
+          val desiredUa = if (desktopMode) DESKTOP_USER_AGENT else VideoExtractorEngine.DEFAULT_UA
+          if (wv.settings.userAgentString != desiredUa) {
+            wv.settings.userAgentString = desiredUa
+          }
+          holder.desktopMode = desktopMode
+          holder.userAgent = desiredUa
+        } else {
+          holder.userAgent = wv.settings.userAgentString
+        }
+        if (holder.lastAppliedDarkPages != darkPages) {
+          applyDarkPageSetting(wv.settings, darkPages)
+          holder.lastAppliedDarkPages = darkPages
+        }
         holder.adBlockEnabled = globalAdBlock
         holder.cosmeticEnabled = cosmeticEnabled
         holder.blockPopupAds = blockPopupAds
         holder.redirectProtection = redirectProtection
         holder.popupPolicy = popupPolicy
+        val enteredHideMode = hideElementMode && !holder.wasHideElementMode
         holder.hideElementMode = hideElementMode
+        holder.wasHideElementMode = hideElementMode
         holder.sendGpcSignal = sendGpcSignal
         holder.stripTrackingParams = stripTrackingParams
         holder.httpsFirst = httpsFirst
-        holder.userAgent = wv.settings.userAgentString
         holder.onShowCustomVideo = onShowCustomVideo
         holder.onHideCustomVideo = onHideCustomVideo
         holder.onVideoAspectDetected = onVideoAspectDetected
@@ -1117,9 +1237,16 @@ internal fun UdmWebViewContainer(
         holder.onPageMediaTitle = onPageMediaTitle
         holder.onVideoMetadataFound = onVideoMetadataFound
         holder.onDetectedSubtitle = onDetectedSubtitle
-      }
-      if (hideElementMode) {
-        wv.evaluateJavascript(HIDE_PICKER_JS, null)
+        holder.onAskPopup = onAskPopup
+        holder.onSslErrorPrompt = onSslErrorPrompt
+        if (enteredHideMode) {
+          wv.evaluateJavascript(HIDE_PICKER_JS, null)
+        }
+      } else {
+        applyDarkPageSetting(wv.settings, darkPages)
+        if (hideElementMode) {
+          wv.evaluateJavascript(HIDE_PICKER_JS, null)
+        }
       }
     },
     modifier = Modifier.fillMaxSize()
@@ -1130,6 +1257,7 @@ internal class WebViewThreadSafeState(
   @Volatile var currentUrl: String,
   @Volatile var currentTitle: String,
   @Volatile var userAgent: String,
+  @Volatile var desktopMode: Boolean = false,
   @Volatile var adBlockEnabled: Boolean,
   @Volatile var cosmeticEnabled: Boolean,
   @Volatile var blockPopupAds: Boolean,
@@ -1137,6 +1265,9 @@ internal class WebViewThreadSafeState(
   @Volatile var popupPolicy: String,
   @Volatile var redirectHopCount: Int = 0,
   @Volatile var hideElementMode: Boolean = false,
+  @Volatile var wasHideElementMode: Boolean = false,
+  @Volatile var lastAppliedDarkPages: Boolean? = null,
+  @Volatile var lastReportedProgress: Int = -1,
   @Volatile var sendGpcSignal: Boolean = true,
   @Volatile var stripTrackingParams: Boolean = true,
   @Volatile var httpsFirst: Boolean = true,
@@ -1146,6 +1277,7 @@ internal class WebViewThreadSafeState(
   @Volatile var lastTouchXPx: Float = 0f,
   @Volatile var lastTouchYPx: Float = 0f,
   @Volatile var lastUserTouchMs: Long = 0L,
+  @Volatile var lastTouchWasAnchor: Boolean = false,
   @Volatile var lastSyncedUrl: String = "",
   @Volatile var lastSyncedTitle: String = "",
   @Volatile var lastSyncedLoading: Boolean = false,
@@ -1153,6 +1285,8 @@ internal class WebViewThreadSafeState(
   @Volatile var lastSyncedCanFwd: Boolean = false,
   val notifiedBlockedUrls: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>()),
   val redirectedOnceUrls: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>()),
+  val allowedRedirectUrls: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>()),
+  val sslProceedAllowedHosts: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>()),
   val sessionDetectedUrls: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>()),
   val sessionResourceUrls: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>()),
   val upgradedFromHttpMap: ConcurrentHashMap<String, String> = ConcurrentHashMap(),
@@ -1168,7 +1302,19 @@ internal class WebViewThreadSafeState(
   @Volatile var onPageMediaTitle: ((String, Boolean) -> Unit)? = null,
   @Volatile var onVideoMetadataFound: ((String, String, Boolean) -> Unit)? = null,
   @Volatile var onDetectedSubtitle: ((String, String, String) -> Unit)? = null,
+  @Volatile var onAskPopup: ((String, String, Boolean) -> Unit)? = null,
+  @Volatile var onSslErrorPrompt: ((String, String, Int, SslErrorHandler) -> Unit)? = null,
   @Volatile var restoredInitialScroll: Boolean = false,
   @Volatile var currentDomMediaTitle: String = "",
   @Volatile var hasVideoSpecificDomTitle: Boolean = false
 )
+
+fun allowSslHostOnWebView(webView: WebView?, host: String) {
+  if (host.isBlank()) return
+  (webView?.tag as? WebViewThreadSafeState)?.sslProceedAllowedHosts?.add(host)
+}
+
+fun allowOneShotRedirectOnWebView(webView: WebView?, url: String) {
+  if (url.isBlank()) return
+  (webView?.tag as? WebViewThreadSafeState)?.allowedRedirectUrls?.add(url)
+}
